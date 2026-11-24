@@ -14,6 +14,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published var title = "Glowworm"
     @Published var address = ""
     @Published var voices: [String] = []
+    @Published private(set) var addressRequests = 0  // counts up to put the caret in the address field
     @Published var isFetching = false
     @Published var notice: String?
     @Published private(set) var recent: [SavedDocument] = []
@@ -214,6 +215,11 @@ final class GlowwormModel: NSObject, ObservableObject {
         }
     }
 
+    func openAddress() {
+        showWindow()
+        addressRequests += 1
+    }
+
     func readClipboard() {
         if let string = NSPasteboard.general.string(forType: .string) { read(string) }
     }
@@ -271,6 +277,8 @@ struct GlowwormApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open PDF…") { delegate.model.isChoosingFile = true }
                     .keyboardShortcut("o")
+                Button("Open Web Address…") { delegate.model.openAddress() }
+                    .keyboardShortcut("l")
                 RecentMenu(model: delegate.model)
             }
             CommandGroup(after: .pasteboard) {
@@ -332,12 +340,14 @@ struct FindMenu: View {
 struct GlowwormView: View {
     @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
+    @StateObject private var commandKey = CommandKey()
+    @FocusState private var isAddressFocused: Bool
     @Environment(\.openWindow) private var openWindow
     @State private var width = 760.0
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.isFinding { FindBar(model: model) }
+            if model.isFinding { FindBar(model: model, commandKey: commandKey) }
             if let message = model.notice ?? narrator.problem {
                 Label(message, systemImage: "info.circle")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -360,7 +370,7 @@ struct GlowwormView: View {
                     onShow: { model.page = $0 }, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
             }
             Divider()
-            PlaybackBar(model: model, narrator: narrator).padding(12)
+            PlaybackBar(model: model, narrator: narrator, commandKey: commandKey).padding(12).zIndex(1)
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -368,6 +378,7 @@ struct GlowwormView: View {
                     .textFieldStyle(.roundedBorder)
                     // Measured, because a toolbar hides a flexible field that does not fit at full width.
                     .frame(width: min(420, max(120, width - 400)))
+                    .focused($isAddressFocused)
                     .onSubmit(readAddress)
             }
             ToolbarItem(placement: .primaryAction) {
@@ -378,6 +389,8 @@ struct GlowwormView: View {
                 }
             }
         }
+        .overlay(alignment: .top) { otherShortcuts }
+        .onChange(of: model.addressRequests) { isAddressFocused = true }
         .navigationTitle(model.title)
         .frame(minWidth: 480, minHeight: 360)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -393,6 +406,22 @@ struct GlowwormView: View {
         .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
     }
 
+    /// The commands that have no control in the window.
+    @ViewBuilder private var otherShortcuts: some View {
+        if commandKey.isDown {
+            HStack(spacing: 6) {
+                ShortcutPill(name: "Open", keys: "⌘O")
+                ShortcutPill(name: "Address", keys: "⌘L")
+                ShortcutPill(name: "Clipboard", keys: "⇧⌘V")
+                ShortcutPill(name: "Find", keys: "⌘F")
+                ShortcutPill(name: "Zoom", keys: "⌘+ ⌘−")
+            }
+            .padding(.top, model.isFinding ? 74 : 8)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+
     private func readAddress() {
         if !model.address.isEmpty { model.read(model.address) }
     }
@@ -400,6 +429,7 @@ struct GlowwormView: View {
 
 struct FindBar: View {
     @ObservedObject var model: GlowwormModel
+    @ObservedObject var commandKey: CommandKey
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -413,8 +443,10 @@ struct FindBar: View {
             Group {
                 Button { model.findNext(-1) } label: { Image(systemName: "chevron.left") }
                     .help("Previous match").accessibilityLabel("Previous match")
+                    .shortcutHint("⇧⌘G", commandKey, below: true)
                 Button { model.findNext(1) } label: { Image(systemName: "chevron.right") }
                     .help("Next match").accessibilityLabel("Next match")
+                    .shortcutHint("⌘G", commandKey, below: true)
             }
             .disabled(model.found.isEmpty)
             Button("Done", action: close)
@@ -422,6 +454,7 @@ struct FindBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onAppear { isFocused = true }
+        .zIndex(1)
         Divider()
     }
 
@@ -440,6 +473,7 @@ struct FindBar: View {
 struct PlaybackBar: View {
     @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
+    @ObservedObject var commandKey: CommandKey
     @State private var dragged: Double?  // where a drag of the progress bar has come to
 
     var body: some View {
@@ -485,22 +519,26 @@ struct PlaybackBar: View {
     private var controls: some View {
         HStack(spacing: 16) {
             Button { narrator.skip(-1) } label: { Image(systemName: "backward.fill") }
-                .help("Previous sentence")
+                .help("Previous sentence (⌘←)")
                 .accessibilityLabel("Previous sentence")
+                .shortcutHint("⌘←", commandKey)
             Button { narrator.toggle() } label: {
                 Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill").frame(width: 18)
             }
-            .help(narrator.isPlaying ? "Pause" : "Play")
+            .help(narrator.isPlaying ? "Pause (Space)" : "Play (Space)")
             .accessibilityLabel(narrator.isPlaying ? "Pause" : "Play")
+            .shortcutHint("Space", commandKey)
             Button { narrator.skip(1) } label: { Image(systemName: "forward.fill") }
-                .help("Next sentence")
+                .help("Next sentence (⌘→)")
                 .accessibilityLabel("Next sentence")
+                .shortcutHint("⌘→", commandKey)
             if narrator.isWaiting { ProgressView().controlSize(.small) }
             Spacer()
             Picker("Speed", selection: $narrator.rate) {
                 ForEach(Narrator.rates, id: \.self) { Text("\($0.formatted())×").tag($0) }
             }
             .fixedSize()
+            .shortcutHint("⌥⌘↑ ⌥⌘↓", commandKey)
             Picker("Voice", selection: $narrator.voice) {
                 ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
                     Text(voiceName($0)).tag($0)
