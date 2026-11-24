@@ -1,8 +1,8 @@
-"""Kokoro speech with word timings, as a JSON-lines child process.
+"""Pocket TTS speech with word timings, as a JSON-lines child process.
 
 Reads one request per line on stdin, writes one reply per line on stdout:
 
-    {"id": 1, "cmd": "speak", "text": "...", "voice": "bm_george"}
+    {"id": 1, "cmd": "speak", "text": "...", "voice": "peter_yearsley"}
         -> {"id": 1, "audio": "<base64 pcm16 mono 24 kHz>", "words": [[start, end, t0, t1], ...]}
     {"id": 2, "cmd": "fetch", "url": "https://..."}
         -> {"id": 2, "title": "...", "text": "..."}
@@ -10,10 +10,9 @@ Reads one request per line on stdin, writes one reply per line on stdout:
 `start` and `end` are UTF-16 offsets into `text`, so the Swift side can use
 them as an NSRange. `t0` and `t1` are seconds into the audio.
 
-Kokoro already predicts how many 25 ms frames each phoneme lasts, but the
-published ONNX file does not expose it. `model_with_durations` adds that tensor
-as a second output. Misaki gives one phoneme string per written word, so a
-word's time is the sum of its phonemes' frames.
+The text is first written out in words (see rewrite.py), so "7.4 V" is one
+range with four spoken words. Pocket TTS does not report word times, but one of
+its attention heads follows the text as it speaks; `Listener` reads that head.
 """
 
 import base64
@@ -22,157 +21,185 @@ import re
 import sys
 import threading
 import traceback
-from pathlib import Path
+from difflib import SequenceMatcher
 
 import numpy as np
 
-# Shared with the Jarvis listener, which downloads the same two files.
-KOKORO_DIR = Path.home() / ".cache" / "kokoro"
-CACHE_DIR = Path.home() / ".cache" / "glowworm"
-DURATIONS_TENSOR = "/encoder/Clip_output_0"
+import rewrite
+
 SAMPLE_RATE = 24000
-SAMPLES_PER_FRAME = 600
-# Measured on three voices: sound starts 10-85 ms before the predicted frame.
-LEAD_SECONDS = 0.04
-MAX_PHONEMES = 510  # the model's context, minus the start and end pad
+FRAME_SECONDS = 0.08
+# Of the English model's 6 x 16 heads, the one that follows the text: word
+# starts are 33 ms from Whisper's on average (161 words).
+LAYER, HEAD = 3, 8
+MAX_STEP = 3  # tokens per frame; a short one can fall between two frames
 
-VOCAB = json.loads((Path(__file__).parent / "vocab.json").read_text())
-
-
-def model_with_durations() -> Path:
-    source = KOKORO_DIR / "kokoro-v1.0.onnx"
-    target = CACHE_DIR / "kokoro-v1.0-durations.onnx"
-    if not target.exists():
-        import onnx
-
-        model = onnx.load(source)
-        model.graph.output.append(
-            onnx.helper.make_tensor_value_info(DURATIONS_TENSOR, onnx.TensorProto.FLOAT, None)
-        )
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(".partial")
-        onnx.save(model, partial)
-        partial.rename(target)
-    return target
+VOICES = sorted(
+    "alba anna azelma bill_boerst caro_davy charles cosette eponine eve fantine george jane "
+    "jean javert marius mary michael paul peter_yearsley stuart_bell vera".split()
+)
+WORD = re.compile(r"[^\s—…]*\w[^\s—…]*")
 
 
 class Speaker:
     def __init__(self) -> None:
-        import onnxruntime
-        from misaki import en, espeak
+        from pocket_tts import TTSModel
 
-        self.session = onnxruntime.InferenceSession(
-            str(model_with_durations()), providers=["CPUExecutionProvider"]
-        )
-        self.voices = np.load(KOKORO_DIR / "voices-v1.0.bin")
-        self.g2p = {
-            british: en.G2P(
-                trf=False, british=british, fallback=espeak.EspeakFallback(british=british)
-            )
-            for british in (True, False)
-        }
+        self.rewriter = rewrite.Rewriter()
+        self.model = TTSModel.load_model()
+        self.listener = Listener(self.model)
+        self.voices: dict[str, dict] = {}
 
     def speak(self, text: str, voice: str) -> tuple[np.ndarray, list[list[float]]]:
-        """Audio for `text`, and [start, end, t0, t1] for each spoken word."""
-        text = one_line(text)
-        # preprocess would drop [label](target) markup and shift every offset.
-        _, tokens = self.g2p[voice.startswith("b")](text, preprocess=False)
-        spans = token_spans(text, tokens)
-        audio: list[np.ndarray] = []
-        words: list[list[float]] = []
-        clock = 0.0
-        for chunk in chunks(list(zip(tokens, spans))):
-            samples, timed = self._speak_chunk(chunk, voice)
-            words += [[start, end, clock + t0, clock + t1] for start, end, t0, t1 in timed]
-            audio.append(samples)
-            clock += len(samples) / SAMPLE_RATE
-        samples = np.concatenate(audio) if audio else np.zeros(0, np.float32)
-        return samples, words
-
-    def _speak_chunk(self, chunk, voice: str):
-        ids: list[int] = []
-        owners = []  # (span, first id, one past last id)
-        for token, span in chunk:
-            first = len(ids)
-            ids += phoneme_ids(token)
-            owners.append((span, first, len(ids)))
-            if token.whitespace:
-                ids.append(VOCAB[" "])
-        if not ids:
+        """Audio for `text`, and [start, end, t0, t1] for each written word."""
+        spoken, sources = spoken_words(self.rewriter.rewrite(text))
+        if not sources:
             return np.zeros(0, np.float32), []
-        audio, frames = self.session.run(
-            None,
-            {
-                "tokens": np.array([[0, *ids, 0]], np.int64),
-                "style": self.voices[voice][len(ids) - 1],
-                "speed": np.ones(1, np.float32),
-            },
-        )
-        audio, frames = audio.reshape(-1), frames.reshape(-1)
-        if len(frames) != len(ids) + 2 or int(frames.sum()) * SAMPLES_PER_FRAME != len(audio):
-            raise RuntimeError("the model's durations do not add up to its audio")
-        # edges[k] is when id k starts; frames[0] is the leading pad.
-        edges = np.cumsum(frames) * SAMPLES_PER_FRAME / SAMPLE_RATE - LEAD_SECONDS
-        edges = np.maximum(edges, 0)
-        timed = [
-            [*span, float(edges[first]), float(edges[last])]
-            for span, first, last in owners
-            if span and last > first
-        ]
-        return audio, timed
+        if voice not in self.voices:
+            self.voices[voice] = self.model.get_state_for_audio_prompt(voice)
+        self.listener.chunks.clear()
+        audio: list[np.ndarray] = []
+        seconds: dict[int, float] = {}  # of each chunk the model split the text into
+        for part in self.model.generate_audio_stream(self.voices[voice], spoken):
+            audio.append(part.numpy().reshape(-1))
+            chunk = len(self.listener.chunks) - 1
+            seconds[chunk] = seconds.get(chunk, 0) + len(audio[-1]) / SAMPLE_RATE
+        timed: list[tuple[str, float, float]] = []
+        clock = 0.0
+        for number, chunk in enumerate(self.listener.chunks):
+            length = seconds.get(number, 0)
+            timed += [
+                (word, clock + min(t0, length), clock + min(t1, length))
+                for word, t0, t1 in self.listener.words(chunk)
+            ]
+            clock += length
+        return np.concatenate(audio), written_times(text, sources, timed)
 
 
-def one_line(text: str) -> str:
-    """Same length, so offsets still hold; misaki fuses words across tabs and newlines."""
-    return re.sub(r"\s", " ", text)
+class Chunk:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.keys = None  # [token, head, dim]
+        self.queries: list = []  # one [1, head, dim] per frame
 
 
-def phoneme_ids(token) -> list[int]:
-    # One token past the limit (a very long URL) is cut rather than failing the sentence.
-    return [VOCAB[p] for p in token.phonemes or "" if p in VOCAB][: MAX_PHONEMES - 1]
+class Listener:
+    """Notes what the model's text-following head looks at while the model speaks."""
+
+    def __init__(self, model) -> None:
+        conditioner = model.flow_lm.conditioner
+        self.tokenizer = conditioner.tokenizer.tokenizer
+        self.chunks: list[Chunk] = []
+        prepare = conditioner.prepare
+
+        def noted_prepare(text):
+            self.chunks.append(Chunk(text))
+            return prepare(text)
+
+        def note(_module, _inputs, outputs):
+            queries, keys = outputs
+            chunk = self.chunks[-1]
+            if chunk.keys is None:  # the text goes in at once, before the first frame
+                chunk.keys = keys[0, :, HEAD].clone()
+            else:
+                chunk.queries.append(queries[0, :, HEAD].clone())
+
+        conditioner.prepare = noted_prepare
+        attention = model.flow_lm.transformer.layers[LAYER].self_attn
+        # Each layer gets its own rotary embedding, so the hook hears this layer only.
+        attention.rope = type(attention.rope)(attention.rope.max_period)
+        attention.rope.register_forward_hook(note)
+
+    def words(self, chunk: Chunk) -> list[tuple[str, float, float]]:
+        import torch
+
+        if not chunk.queries:
+            return []
+        queries = torch.cat(chunk.queries)
+        scores = torch.log_softmax(queries @ chunk.keys.T / queries.shape[-1] ** 0.5, dim=-1)
+        path = forward_path(scores.numpy())
+        offsets = self.tokenizer.encode(chunk.text).offsets
+        timed = []
+        for match in WORD.finditer(chunk.text):
+            tokens = [
+                i for i, (a, b) in enumerate(offsets) if a < match.end() and b > match.start()
+            ]
+            frames = np.flatnonzero(np.isin(path, tokens))
+            if len(frames):
+                timed.append(
+                    (
+                        match.group(),
+                        float(frames[0] * FRAME_SECONDS),
+                        float((frames[-1] + 1) * FRAME_SECONDS),
+                    )
+                )
+        return timed
 
 
-def token_spans(text: str, tokens) -> list[tuple[int, int] | None]:
-    """UTF-16 range of each token in `text`; None for punctuation and lost tokens."""
-    spans = []
-    position = 0
-    for token in tokens:
-        word = token.text.strip()
-        start = text.find(word, position)
-        # Only whitespace may sit between two tokens. Anything else means misaki
-        # rewrote the text, and a later match would highlight the wrong word.
-        if start < 0 or text[position:start].strip():
-            spans.append(None)
-            continue
-        position = start + len(word)
-        if any(c.isalnum() for c in word):
-            spans.append((utf16_length(text[:start]), utf16_length(text[:position])))
-        else:
-            spans.append(None)
-    return spans
+def forward_path(scores: np.ndarray) -> np.ndarray:
+    """The token of each frame, on the best path that never moves back through the text."""
+    frames, tokens = scores.shape
+    best = np.full(tokens, -np.inf)
+    best[:MAX_STEP] = scores[0, :MAX_STEP]
+    steps = np.zeros((frames, tokens), int)
+    for frame in range(1, frames):
+        options = np.full((MAX_STEP + 1, tokens), -np.inf)
+        for step in range(min(MAX_STEP + 1, tokens)):
+            options[step, step:] = best[: tokens - step]
+        steps[frame] = options.argmax(0)
+        best = options.max(0) + scores[frame]
+    path = [int(best.argmax())]
+    for frame in range(frames - 1, 0, -1):
+        path.append(path[-1] - steps[frame, path[-1]])
+    return np.array(path[::-1])
+
+
+def spoken_words(pieces: list[rewrite.Piece]) -> tuple[str, list[tuple[str, int, int]]]:
+    """The text to speak, and each of its words with the range it stands for."""
+    sources = []
+    for piece in pieces:
+        for match in WORD.finditer(piece.spoken):
+            start, end = piece.start, piece.end
+            if not piece.rewritten:
+                start, end = piece.start + match.start(), piece.start + match.end()
+            sources.append((match.group(), start, end))
+    return " ".join(piece.spoken for piece in pieces), sources
+
+
+def written_times(text, sources, timed) -> list[list[float]]:
+    """[start, end, t0, t1] for each written range that was heard.
+
+    Matched by letter, not by word: the model's chunks can split a word, as in "example. com".
+    """
+    said = [(letter, i) for i, word in enumerate(sources) for letter in rewrite.key(word[0])]
+    heard = [(letter, i) for i, word in enumerate(timed) for letter in rewrite.key(word[0])]
+    matcher = SequenceMatcher(None, [x for x, _ in said], [x for x, _ in heard], autojunk=False)
+    times: dict[tuple[int, int], list[float]] = {}  # several spoken words can share one range
+    for block in matcher.get_matching_blocks():
+        for (_, source), (_, word) in zip(
+            said[block.a : block.a + block.size], heard[block.b : block.b + block.size]
+        ):
+            _, start, end = sources[source]
+            _, t0, t1 = timed[word]
+            times.setdefault((start, end), [t0, t1])[1] = t1
+    words = []
+    for (start, end), (t0, t1) in times.items():
+        first, last = trimmed(text, start, end)
+        words.append([utf16_length(text[:first]), utf16_length(text[:last]), t0, t1])
+    return words
+
+
+def trimmed(text: str, start: int, end: int) -> tuple[int, int]:
+    """Without the quotes, brackets and stops around a word."""
+    edge = " .,;:!?…()[]{}\"'“”‘’«»*_"
+    word = text[start:end]
+    if not word.strip(edge):
+        return start, end
+    return start + len(word) - len(word.lstrip(edge)), end - (len(word) - len(word.rstrip(edge)))
 
 
 def utf16_length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
-
-
-def chunks(pairs):
-    """Split at the last clause break, or failing that any word, under the limit."""
-    chunk, size, after_break = [], 0, 0
-    for pair in pairs:
-        cost = len(phoneme_ids(pair[0])) + 1
-        if size + cost > MAX_PHONEMES and chunk:
-            cut = after_break or len(chunk)
-            yield chunk[:cut]
-            chunk = chunk[cut:]
-            size = sum(len(phoneme_ids(token)) + 1 for token, _ in chunk)
-            after_break = 0
-        chunk.append(pair)
-        size += cost
-        if pair[0].text in {",", ";", ":", "—", ".", "!", "?"}:
-            after_break = len(chunk)
-    if chunk:
-        yield chunk
 
 
 def fetch(url: str) -> dict:
@@ -206,7 +233,7 @@ def main() -> None:
             reply({"id": request["id"], "error": str(error) or type(error).__name__})
 
     speaker = Speaker()
-    reply({"id": 0, "voices": sorted(v for v in speaker.voices.files if v[:2] in VOICE_PREFIXES)})
+    reply({"id": 0, "voices": VOICES})
 
     def speak(request: dict) -> dict:
         samples, words = speaker.speak(request["text"], request["voice"])
@@ -222,8 +249,6 @@ def main() -> None:
                 target=run, args=(request, lambda url=request["url"]: fetch(url)), daemon=True
             ).start()
 
-
-VOICE_PREFIXES = {"af", "am", "bf", "bm"}  # the English voices
 
 if __name__ == "__main__":
     main()

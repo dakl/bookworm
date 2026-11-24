@@ -19,9 +19,9 @@ final class Narrator: ObservableObject {
             UserDefaults.standard.set(rate, forKey: "rate")
         }
     }
-    @Published var voice: String = UserDefaults.standard.string(forKey: "voice") ?? "bm_george" {
+    @Published var voice: String = UserDefaults.standard.string(forKey: "pocketVoice") ?? "peter_yearsley" {
         didSet {
-            UserDefaults.standard.set(voice, forKey: "voice")
+            UserDefaults.standard.set(voice, forKey: "pocketVoice")
             if voice != oldValue { restartWithNewVoice() }
         }
     }

@@ -3,21 +3,11 @@ name = "glowworm-engine"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "onnx>=1.17",
-    "onnxruntime>=1.20",
     "numpy>=2.0",
-    # misaki[en] without spacy-curated-transformers, which pulls in torch.
-    "misaki>=0.9.4",
-    "num2words",
-    "spacy",
-    "espeakng-loader",
-    "phonemizer-fork",
-    "en-core-web-sm",
+    "pocket-tts>=4.0.1,<5",  # engine.py reads its attention, so a new major needs a look
+    "mlx-lm>=0.32",
     "trafilatura",
 ]
 
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }

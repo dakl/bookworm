@@ -179,7 +179,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         let language = NLLanguageRecognizer.dominantLanguage(for: text)
         if let language, language != .english, text.count > 40 {
             let name = Locale(identifier: "en").localizedString(forLanguageCode: language.rawValue) ?? "another language"
-            notice = "This looks like \(name). The Kokoro voices here are English only."
+            notice = "This looks like \(name). The voices here are English only."
         }
     }
 
@@ -548,8 +548,8 @@ struct PlaybackBar: View {
         }
     }
 
-    /// "bm_george" is British, male: "George (UK)".
+    /// "peter_yearsley": "Peter Yearsley".
     private func voiceName(_ id: String) -> String {
-        id.dropFirst(3).capitalized + (id.hasPrefix("b") ? " (UK)" : " (US)")
+        id.replacingOccurrences(of: "_", with: " ").capitalized
     }
 }
