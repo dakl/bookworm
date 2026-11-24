@@ -6,12 +6,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class ReaderModel: NSObject, ObservableObject {
+final class GlowwormModel: NSObject, ObservableObject {
     @Published var text = ""
     @Published var pdf: PDFDocument?  // shown in place of `text` when set
     @Published var pageStarts: [Int] = []
     @Published var isChoosingFile = false
-    @Published var title = "Reader"
+    @Published var title = "Glowworm"
     @Published var address = ""
     @Published var voices: [String] = []
     @Published var isFetching = false
@@ -124,7 +124,7 @@ final class ReaderModel: NSObject, ObservableObject {
 
     /// Shows the pages at once. Play works when the text is ready: a book can take ten seconds.
     private func show(pdf data: Data, title: String, source: URL) async throws {
-        guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Reader can open.") }
+        guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Glowworm can open.") }
         guard !document.isLocked else { throw EngineError("That PDF is locked with a password.") }
         leaveDocument()
         narrator.load([])
@@ -151,7 +151,7 @@ final class ReaderModel: NSObject, ObservableObject {
         leaveDocument()
         isFetching = false
         pdf = nil
-        // One line ending, so the offsets Reader, the text view and the engine use all agree.
+        // One line ending, so the offsets Glowworm, the text view and the engine use all agree.
         text = string.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = title
         notice = nil
@@ -193,7 +193,7 @@ final class ReaderModel: NSObject, ObservableObject {
         if let string = NSPasteboard.general.string(forType: .string) { read(string) }
     }
 
-    /// The Services menu item, "Read Aloud in Reader". Needs no permission.
+    /// The Services menu item, "Read Aloud in Glowworm". Needs no permission.
     @objc func readService(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         guard let string = pasteboard.string(forType: .string) else { return }
         showWindow()
@@ -203,7 +203,7 @@ final class ReaderModel: NSObject, ObservableObject {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = ReaderModel()
+    let model = GlowwormModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = model
@@ -233,13 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct ReaderApp: App {
+struct GlowwormApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         // Closing the window leaves the app running, so the shortcut still works.
-        Window("Reader", id: "reader") {
-            ReaderView(model: delegate.model, narrator: delegate.model.narrator)
+        Window("Glowworm", id: "glowworm") {
+            GlowwormView(model: delegate.model, narrator: delegate.model.narrator)
         }
         .defaultSize(width: 760, height: 720)
         .commands {
@@ -265,7 +265,7 @@ struct ReaderApp: App {
 }
 
 struct RecentMenu: View {
-    @ObservedObject var model: ReaderModel
+    @ObservedObject var model: GlowwormModel
 
     var body: some View {
         Menu("Open Recent") {
@@ -277,8 +277,8 @@ struct RecentMenu: View {
     }
 }
 
-struct ReaderView: View {
-    @ObservedObject var model: ReaderModel
+struct GlowwormView: View {
+    @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
     @Environment(\.openWindow) private var openWindow
 
@@ -327,7 +327,7 @@ struct ReaderView: View {
             return true
         }
         .onOpenURL { model.open($0) }
-        .onAppear { model.openWindow = { openWindow(id: "reader") } }
+        .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
     }
 
     private var controls: some View {

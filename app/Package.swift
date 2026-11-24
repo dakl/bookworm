@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Reader",
+    name: "Glowworm",
     platforms: [.macOS(.v15)],
     targets: [
-        .executableTarget(name: "Reader"),
-        .testTarget(name: "ReaderTests", dependencies: ["Reader"]),
+        .executableTarget(name: "Glowworm"),
+        .testTarget(name: "GlowwormTests", dependencies: ["Glowworm"]),
     ],
     swiftLanguageModes: [.v5]
 )

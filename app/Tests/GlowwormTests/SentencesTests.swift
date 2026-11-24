@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Reader
+@testable import Glowworm
 
 @Test func sentenceRangesPointAtTheirOwnText() {
     let text = "A heading\n\nFirst “one” 🎉 here. Second one?\n—\nLast"

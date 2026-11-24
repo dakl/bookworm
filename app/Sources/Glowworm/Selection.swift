@@ -28,7 +28,7 @@ final class HotKey {
 func copySelection() async throws -> String {
     let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
     guard AXIsProcessTrustedWithOptions(prompt) else {
-        throw EngineError("Allow Reader in System Settings › Privacy & Security › Accessibility, then press the shortcut again.")
+        throw EngineError("Allow Glowworm in System Settings › Privacy & Security › Accessibility, then press the shortcut again.")
     }
     let pasteboard = NSPasteboard.general
     let saved = (pasteboard.pasteboardItems ?? []).map { item in

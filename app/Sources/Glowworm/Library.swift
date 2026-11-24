@@ -26,7 +26,7 @@ final class Library {
     }
 
     static var standard: Library {
-        let name = Bundle.main.bundleIdentifier ?? "local.reader"
+        let name = Bundle.main.bundleIdentifier ?? "local.glowworm"
         return Library(folder: URL.applicationSupportDirectory.appending(path: name))
     }
 

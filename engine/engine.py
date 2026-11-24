@@ -28,7 +28,7 @@ import numpy as np
 
 # Shared with the Jarvis listener, which downloads the same two files.
 KOKORO_DIR = Path.home() / ".cache" / "kokoro"
-CACHE_DIR = Path.home() / ".cache" / "reader"
+CACHE_DIR = Path.home() / ".cache" / "glowworm"
 DURATIONS_TENSOR = "/encoder/Clip_output_0"
 SAMPLE_RATE = 24000
 SAMPLES_PER_FRAME = 600
