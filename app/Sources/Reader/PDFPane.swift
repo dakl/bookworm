@@ -21,7 +21,7 @@ struct PDFPane: NSViewRepresentable {
         if view.document !== document {
             view.document = document
             view.autoScales = true  // a zoom of the last document turns this off
-            view.goToTop()
+            view.showPlace()
         }
         view.pageStarts = pageStarts
         view.onCursor = onCursor
@@ -39,14 +39,19 @@ final class ReadingPDFView: PDFView {
     private var sentenceSelections: [PDFSelection] = []
     private var wordSelections: [PDFSelection] = []
 
-    func goToTop() {
-        DispatchQueue.main.async { self.goToFirstPage(nil) }  // after the new pages are laid out
+    /// The place being read, or the top. Waits until the new pages are laid out.
+    func showPlace() {
+        DispatchQueue.main.async { [self] in
+            guard let place = wordSelections.first ?? sentenceSelections.first else { return goToFirstPage(nil) }
+            if !isVisible(place) { reveal(place) }
+        }
     }
 
-    // At launch the document comes before the window has its size, and a new size moves the page.
+    // A new window gets its size after its document, and a new size moves the page.
     override func setFrameSize(_ size: NSSize) {
+        let isFirst = frame.isEmpty
         super.setFrameSize(size)
-        if pageStarts.isEmpty { goToTop() }
+        if isFirst || pageStarts.isEmpty { showPlace() }
     }
 
     func highlight(_ sentence: Sentence?, word: NSRange?) {

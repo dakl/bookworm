@@ -20,6 +20,7 @@ final class ReaderModel: NSObject, ObservableObject {
 
     let speech = SpeechEngine()
     let narrator: Narrator
+    var openWindow: () -> Void = {}
     private var hotKey: HotKey?
     private var fetching: Task<Void, Never>?
     private let library = Library.standard
@@ -170,14 +171,19 @@ final class ReaderModel: NSObject, ObservableObject {
         }
     }
 
+    private func showWindow() {
+        openWindow()
+        NSApp.activate()
+    }
+
     func readSelection() {
         Task {
             do {
                 let selection = try await copySelection()
-                NSApp.activate()
+                showWindow()
                 read(selection)
             } catch {
-                NSApp.activate()
+                showWindow()
                 notice = error.localizedDescription
             }
         }
@@ -190,7 +196,7 @@ final class ReaderModel: NSObject, ObservableObject {
     /// The Services menu item, "Read Aloud in Reader". Needs no permission.
     @objc func readService(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         guard let string = pasteboard.string(forType: .string) else { return }
-        NSApp.activate()
+        showWindow()
         read(string)
     }
 }
@@ -209,16 +215,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reopenLast()
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationWillTerminate(_ notification: Notification) { model.savePlace() }
 
-    /// Space in the main window, except while typing in the address field.
+    /// Space in the main window, except in the address field or on a focused control.
     private static func isSpaceToPlay(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard event.charactersIgnoringModifiers == " ", modifiers.isEmpty, let window = event.window,
             !(window is NSPanel), window.attachedSheet == nil
         else { return false }
-        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return true }
-        return editor.string.isEmpty
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor { return editor.string.isEmpty }
+        // With keyboard navigation on, Space presses the button that has the focus.
+        guard NSApp.isFullKeyboardAccessEnabled, let view = window.firstResponder as? NSView else { return true }
+        return sequence(first: view, next: \.superview).contains { $0 is ReadingPDFView || $0 is ReadingTextView }
     }
 }
 
@@ -317,6 +327,7 @@ struct ReaderView: View {
             return true
         }
         .onOpenURL { model.open($0) }
+        .onAppear { model.openWindow = { openWindow(id: "reader") } }
     }
 
     private var controls: some View {

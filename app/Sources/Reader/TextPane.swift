@@ -56,6 +56,8 @@ struct TextPane: NSViewRepresentable {
             view.setSelectedRange(NSRange(location: 0, length: 0))
             view.scroll(.zero)
             view.isLoading = false
+            // A new window gets its size after its text.
+            DispatchQueue.main.async { if let place = view.lastSentence { view.reveal(place) } }
         }
         let whole = NSRange(location: 0, length: view.string.utf16.count)
         layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: whole)

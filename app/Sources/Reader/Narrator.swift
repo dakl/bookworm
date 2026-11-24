@@ -148,8 +148,10 @@ final class Narrator: ObservableObject {
         guard !sentenceList.isEmpty else { return }
         let wasPlaying = isPlaying
         let sentence = readingSentence
-        let character = currentWord?.location
+        let character = currentWord?.location ?? startCharacter
+        let shown = currentSentence
         stop()
+        currentSentence = shown
         generation += 1
         requesting = nil
         clips = [:]
