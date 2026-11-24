@@ -71,7 +71,11 @@ final class Narrator: ObservableObject {
 
     // MARK: Controls
 
-    func load(_ sentences: [Sentence]) {
+    /// Document offset of the last word heard. A click does not move it: a stray one must not lose the place.
+    private(set) var place = 0
+
+    /// Shows the sentence at `position` without playing it.
+    func load(_ sentences: [Sentence], at position: Int = 0) {
         stop()
         generation += 1
         requesting = nil
@@ -81,13 +85,24 @@ final class Narrator: ObservableObject {
         nextSentence = 0
         startCharacter = nil
         cursor = nil
+        place = 0
+        guard position > 0, !sentences.isEmpty else { return }
+        nextSentence = sentenceIndex(at: position)
+        startCharacter = position
+        place = position
+        currentSentence = sentenceList[nextSentence]
     }
 
     func play() {
         guard !sentenceList.isEmpty, !isPlaying else { return }
-        if let cursor { return jump(toSentence: sentenceIndex(at: cursor), character: cursor) }
+        if let cursor { return play(from: cursor) }
         if queue.isEmpty, nextSentence >= sentenceList.count { nextSentence = 0 }
         resume()
+    }
+
+    func play(from character: Int) {
+        guard !sentenceList.isEmpty else { return }
+        jump(toSentence: sentenceIndex(at: character), character: character)
     }
 
     func pause() {
@@ -125,6 +140,7 @@ final class Narrator: ObservableObject {
         cursor = nil
         nextSentence = index
         startCharacter = character
+        place = character ?? sentenceList[index].range.location
         resume()
     }
 
@@ -193,7 +209,10 @@ final class Narrator: ObservableObject {
         pump()
         isWaiting = queue.isEmpty
         guard let item = queue.first, heard >= item.start, let clip = clips[item.sentence] else {
-            if queue.isEmpty, nextSentence >= sentenceList.count { stop() }
+            if queue.isEmpty, nextSentence >= sentenceList.count {
+                place = 0
+                stop()
+            }
             return
         }
         let time = Double(heard - item.start) / Self.sampleRate + item.offset
@@ -201,6 +220,7 @@ final class Narrator: ObservableObject {
         let sentence = sentenceList[item.sentence]
         if sentence != currentSentence { currentSentence = sentence }
         if let range, range != currentWord {
+            place = range.location
             currentWord = range
             log.debug("word \(range.location) sentence \(item.sentence) at \(time, format: .fixed(precision: 3))")
         }

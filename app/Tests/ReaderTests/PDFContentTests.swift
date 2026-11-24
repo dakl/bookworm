@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import PDFKit
 import Testing
 
 @testable import Reader
@@ -81,4 +82,28 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
 
 @Test func anAbbreviationDoesNotEndASentence() {
     #expect(sentences(in: "As shown in Fig. 2, it works. See B. P. Abbott et al. for more.").count == 2)
+}
+
+@Test func aRowOfNumbersIsNotRead() {
+    let rows: [(String, CGFloat, CGFloat)] = [
+        ("Both of", 684, 10), ("them are", 672, 10), ("all shown", 660, 10), ("in the table.", 648, 10), ("VGG-16 73.2 76.4 70.4 73.8 12 14 16 18", 600, 10),
+        ("It is used in text [16, 17, 18, 19, 20], vocoders [21, 22, 23, 24] and more.", 540, 10),
+    ]
+    #expect(said(sized(rows)) == ["Both of them are all shown in the table.", rows[5].0])
+}
+
+@Test func aPageStoredOnItsSideIsRead() throws {
+    var box = CGRect(x: 0, y: 0, width: 400, height: 600)
+    let data = NSMutableData()
+    let context = try #require(CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, nil))
+    context.beginPDFPage(nil)
+    context.rotate(by: .pi / 2)
+    context.textPosition = CGPoint(x: 100, y: -200)
+    let font = NSFont.systemFont(ofSize: 14)
+    CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "This slide is on its side.", attributes: [.font: font])), context)
+    context.endPDFPage()
+    context.closePDF()
+    let document = try #require(PDFDocument(data: data as Data))
+    document.page(at: 0)?.rotation = 90
+    #expect(pdfContent(document).sentences.map(\.text) == ["This slide is on its side."])
 }

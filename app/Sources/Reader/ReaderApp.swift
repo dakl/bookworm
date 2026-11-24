@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import NaturalLanguage
 import PDFKit
 import SwiftUI
@@ -15,11 +16,15 @@ final class ReaderModel: NSObject, ObservableObject {
     @Published var voices: [String] = []
     @Published var isFetching = false
     @Published var notice: String?
+    @Published private(set) var recent: [SavedDocument] = []
 
     let speech = SpeechEngine()
     let narrator: Narrator
     private var hotKey: HotKey?
     private var fetching: Task<Void, Never>?
+    private let library = Library.standard
+    private var openDocument: String?  // its id in the library; nil for text that is not kept
+    private var saving: AnyCancellable?
 
     override init() {
         narrator = Narrator(speech: speech)
@@ -31,6 +36,49 @@ final class ReaderModel: NSObject, ObservableObject {
             MainActor.assumeIsolated { self?.readSelection() }
         }
         if hotKey == nil { notice = "Another app already uses the ⌃⌥R shortcut." }
+        recent = library.documents
+        saving = narrator.$currentWord.map { _ in }.merge(with: narrator.$isPlaying.map { _ in })
+            .throttle(for: 2, scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] in self?.savePlace() }
+    }
+
+    func savePlace() {
+        if let openDocument { library.move(openDocument, to: narrator.place) }
+    }
+
+    /// Text without a source, such as a selection, is not kept: it can be private.
+    private func keep(_ content: Data, title: String, source: URL?) -> SavedDocument? {
+        guard let source else { return nil }
+        let document = library.open(content, title: title, source: source)
+        recent = library.documents
+        return document
+    }
+
+    private func leaveDocument() {
+        savePlace()
+        openDocument = nil
+        NSApp.mainWindow?.makeFirstResponder(nil)  // out of the address field, so Space plays
+    }
+
+    /// At launch, unless a file was opened already.
+    func reopenLast() {
+        if pdf == nil, text.isEmpty, !isFetching, let last = recent.first { reopen(last) }
+    }
+
+    func reopen(_ document: SavedDocument) {
+        if document.source.isFileURL { return open(document.source) }
+        fetching?.cancel()
+        do {
+            let content = try library.content(of: document)
+            guard content.starts(with: Data("%PDF".utf8)) else {
+                return show(String(decoding: content, as: UTF8.self), title: document.title, source: document.source, plays: false)
+            }
+            fetching = Task {
+                do { try await show(pdf: content, title: document.title, source: document.source) } catch {
+                    if !Task.isCancelled { notice = error.localizedDescription }
+                }
+            }
+        } catch { notice = error.localizedDescription }
     }
 
     /// A lone web address is fetched; anything else is read as it is.
@@ -44,11 +92,11 @@ final class ReaderModel: NSObject, ObservableObject {
             do {
                 if url.path.lowercased().hasSuffix(".pdf") || url.path.hasPrefix("/pdf/") {
                     let (data, _) = try await URLSession.shared.data(from: url)
-                    return try await show(pdf: data, title: url.lastPathComponent)
+                    return try await show(pdf: data, title: url.lastPathComponent, source: url)
                 }
                 let page = try await speech.fetch(url)
                 if Task.isCancelled { return }
-                show(page.text ?? "", title: page.title ?? url.absoluteString)
+                show(page.text ?? "", title: page.title ?? url.absoluteString, source: url)
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -65,7 +113,7 @@ final class ReaderModel: NSObject, ObservableObject {
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             do {
-                try await show(pdf: Data(contentsOf: file), title: file.lastPathComponent)
+                try await show(pdf: Data(contentsOf: file), title: file.lastPathComponent, source: file)
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -74,9 +122,10 @@ final class ReaderModel: NSObject, ObservableObject {
     }
 
     /// Shows the pages at once. Play works when the text is ready: a book can take ten seconds.
-    private func show(pdf data: Data, title: String) async throws {
+    private func show(pdf data: Data, title: String, source: URL) async throws {
         guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Reader can open.") }
         guard !document.isLocked else { throw EngineError("That PDF is locked with a password.") }
+        leaveDocument()
         narrator.load([])
         narrator.problem = nil
         pageStarts = []
@@ -91,11 +140,14 @@ final class ReaderModel: NSObject, ObservableObject {
         }
         isFetching = false
         pageStarts = content.pageStarts
-        narrator.load(content.sentences)
+        let kept = keep(data, title: title, source: source)
+        narrator.load(content.sentences, at: kept?.position ?? 0)
+        openDocument = kept?.id
         warnAboutLanguage(of: content.sentences.prefix(40).map(\.text).joined(separator: " "))
     }
 
-    private func show(_ string: String, title: String) {
+    private func show(_ string: String, title: String, source: URL? = nil, plays: Bool = true) {
+        leaveDocument()
         isFetching = false
         pdf = nil
         // One line ending, so the offsets Reader, the text view and the engine use all agree.
@@ -103,8 +155,11 @@ final class ReaderModel: NSObject, ObservableObject {
         self.title = title
         notice = nil
         warnAboutLanguage(of: text)
-        narrator.load(sentences(in: text))
-        narrator.play()
+        let sentences = sentences(in: text)
+        let kept = sentences.isEmpty ? nil : keep(Data(text.utf8), title: title, source: source)
+        narrator.load(sentences, at: kept?.position ?? 0)
+        openDocument = kept?.id
+        if plays { narrator.play() }
     }
 
     private func warnAboutLanguage(of text: String) {
@@ -146,6 +201,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = model
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
+            guard Self.isSpaceToPlay(event) else { return event }
+            if !event.isARepeat { model.narrator.toggle() }
+            return nil
+        }
+        model.reopenLast()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { model.savePlace() }
+
+    /// Space in the main window, except while typing in the address field.
+    private static func isSpaceToPlay(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.charactersIgnoringModifiers == " ", modifiers.isEmpty, let window = event.window,
+            !(window is NSPanel), window.attachedSheet == nil
+        else { return false }
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return true }
+        return editor.string.isEmpty
     }
 }
 
@@ -163,6 +236,7 @@ struct ReaderApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open PDF…") { delegate.model.isChoosingFile = true }
                     .keyboardShortcut("o")
+                RecentMenu(model: delegate.model)
             }
             CommandGroup(after: .pasteboard) {
                 Button("Read Clipboard") { delegate.model.readClipboard() }
@@ -177,6 +251,19 @@ struct ReaderApp: App {
                     .keyboardShortcut(.rightArrow)
             }
         }
+    }
+}
+
+struct RecentMenu: View {
+    @ObservedObject var model: ReaderModel
+
+    var body: some View {
+        Menu("Open Recent") {
+            ForEach(model.recent.prefix(10)) { document in
+                Button(document.title) { model.reopen(document) }
+            }
+        }
+        .disabled(model.recent.isEmpty)
     }
 }
 
@@ -205,7 +292,7 @@ struct ReaderView: View {
             if let pdf = model.pdf {
                 PDFPane(
                     document: pdf, pageStarts: model.pageStarts, sentence: narrator.currentSentence,
-                    word: narrator.currentWord, onCursor: { narrator.moveCursor(to: $0) })
+                    word: narrator.currentWord, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
             } else if model.text.isEmpty {
                 ContentUnavailableView(
                     "Nothing to read yet", systemImage: "text.viewfinder",
@@ -214,7 +301,7 @@ struct ReaderView: View {
             } else {
                 TextPane(
                     text: model.text, sentence: narrator.currentSentence?.range, word: narrator.currentWord,
-                    onCursor: { narrator.moveCursor(to: $0) })
+                    onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
             }
             Divider()
             controls.padding(12)

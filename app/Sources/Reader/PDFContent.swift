@@ -25,9 +25,12 @@ func pdfContent(_ document: PDFDocument) -> PDFContent {
         pageStarts.append(offset)
         guard let page = document.page(at: index), let styled = page.attributedString else { continue }
         let string = styled.string as NSString
-        let box = page.bounds(for: .cropBox)
+        // As displayed: the pages of a slide deck are often stored on their side.
+        let display = page.transform(for: .cropBox)
+        let box = page.bounds(for: .cropBox).applying(display)
         string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: .byLines) { text, range, _, _ in
-            guard let text, let rect = page.selection(for: range)?.bounds(for: page) else { return }
+            guard let text, let stored = page.selection(for: range)?.bounds(for: page) else { return }
+            let rect = stored.applying(display)
             // Rotated text: an axis label, or the arXiv stamp up the side of the page.
             if text.count > 3, rect.height > 2 * rect.width { return }
             let height = (rect.midY - box.minY) / box.height
@@ -46,7 +49,7 @@ private func commonSize(_ string: NSAttributedString, _ range: NSRange) -> CGFlo
     string.enumerateAttribute(.font, in: range) { font, part, _ in
         counts[(font as? NSFont)?.pointSize ?? 0, default: 0] += part.length
     }
-    return counts.max { $0.value < $1.value }?.key ?? 0
+    return counts.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key ?? 0
 }
 
 func pdfSentences(_ all: [PDFLine]) -> [Sentence] {
@@ -64,13 +67,23 @@ private func spoken(_ block: Block, _ hyphens: Hyphens) -> [Sentence] {
         return Sentence(text: sentence.text, range: NSRange(location: start, length: own.max()! + 1 - start), offsets: own)
     }
     // Numbers alone are table cells, footnote marks and equation numbers.
-    result.removeAll { !$0.text.contains(where: \.isLetter) }
+    result.removeAll { !$0.text.contains(where: \.isLetter) || isTableRow($0.text) }
     // Backwards, so that an insertion does not move the places of those before it.
     for (resume, asides) in block.interruptions.reversed() {
         let cut = result.lastIndex { $0.offsets?.contains(resume) ?? false } ?? result.count - 1
         result.insert(contentsOf: asides.flatMap { spoken($0, hyphens) }, at: cut + 1)
     }
     return result
+}
+
+/// Half numbers or more, and no end: rows of a table set in the body size.
+private func isTableRow(_ text: String) -> Bool {
+    let words = text.split(separator: " ")
+    guard words.count >= 8, let last = words.last?.last, !".!?:".contains(last) else { return false }
+    let numbers = words.filter { word in
+        word.contains(where: \.isNumber) && !word.contains { $0.isLetter || "[]()".contains($0) }
+    }
+    return numbers.count * 2 >= words.count
 }
 
 /// Drops page numbers, and any margin line that repeats at one height on three pages or more.
@@ -87,7 +100,7 @@ private func withoutHeaders(_ lines: [PDFLine]) -> [PDFLine] {
 private func bodySize(_ lines: [PDFLine]) -> CGFloat {
     var counts: [CGFloat: Int] = [:]
     for line in lines { counts[(line.size * 2).rounded() / 2, default: 0] += line.text.count }
-    return counts.max { $0.value < $1.value }?.key ?? 10
+    return counts.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key ?? 10
 }
 
 private struct Block {

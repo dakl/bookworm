@@ -7,6 +7,7 @@ struct TextPane: NSViewRepresentable {
     let sentence: NSRange?
     let word: NSRange?
     let onCursor: (Int) -> Void
+    let onPlay: (Int) -> Void
 
     func makeCoordinator() -> ReadOnly { ReadOnly() }
 
@@ -39,6 +40,7 @@ struct TextPane: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? ReadingTextView, let layout = view.layoutManager else { return }
         view.onCursor = onCursor
+        view.onPlay = onPlay
         if view.string != text {
             let style = NSMutableParagraphStyle()
             style.lineSpacing = 6
@@ -76,6 +78,7 @@ struct TextPane: NSViewRepresentable {
 
 final class ReadingTextView: NSTextView {
     var onCursor: (Int) -> Void = { _ in }
+    var onPlay: (Int) -> Void = { _ in }
     var lastSentence: NSRange?
     var isLoading = false
 
@@ -85,6 +88,12 @@ final class ReadingTextView: NSTextView {
     ) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         if !stillSelecting, !isLoading { onCursor(selectedRange().location) }
+    }
+
+    // NSTextView tracks the whole click inside mouseDown, so the word is selected when super returns.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        if event.clickCount == 2 { onPlay(selectedRange().location) }
     }
 
     func reveal(_ range: NSRange) {

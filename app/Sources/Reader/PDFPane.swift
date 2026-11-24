@@ -8,6 +8,7 @@ struct PDFPane: NSViewRepresentable {
     let sentence: Sentence?
     let word: NSRange?
     let onCursor: (Int) -> Void
+    let onPlay: (Int) -> Void
 
     func makeNSView(context: Context) -> ReadingPDFView {
         let view = ReadingPDFView()
@@ -20,10 +21,11 @@ struct PDFPane: NSViewRepresentable {
         if view.document !== document {
             view.document = document
             view.autoScales = true  // a zoom of the last document turns this off
-            DispatchQueue.main.async { view.goToFirstPage(nil) }  // after the new pages are laid out
+            view.goToTop()
         }
         view.pageStarts = pageStarts
         view.onCursor = onCursor
+        view.onPlay = onPlay
         view.highlight(sentence, word: word)
     }
 }
@@ -31,10 +33,21 @@ struct PDFPane: NSViewRepresentable {
 final class ReadingPDFView: PDFView {
     var pageStarts: [Int] = []
     var onCursor: (Int) -> Void = { _ in }
+    var onPlay: (Int) -> Void = { _ in }
     private var lastSentence: Sentence?
     private var lastWord: NSRange?
     private var sentenceSelections: [PDFSelection] = []
     private var wordSelections: [PDFSelection] = []
+
+    func goToTop() {
+        DispatchQueue.main.async { self.goToFirstPage(nil) }  // after the new pages are laid out
+    }
+
+    // At launch the document comes before the window has its size, and a new size moves the page.
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        if pageStarts.isEmpty { goToTop() }
+    }
 
     func highlight(_ sentence: Sentence?, word: NSRange?) {
         guard sentence != lastSentence || word != lastWord else { return }
@@ -47,7 +60,7 @@ final class ReadingPDFView: PDFView {
         lastWord = word
         highlightedSelections = sentenceSelections + wordSelections
         // Follow the reading unless the reader has scrolled away within this sentence.
-        if follows, let first = wordSelections.first, !isVisible(first) { reveal(first) }
+        if follows, let first = wordSelections.first ?? sentenceSelections.first, !isVisible(first) { reveal(first) }
     }
 
     /// PDFKit's selections for document ranges, one for each page a range touches.
@@ -89,19 +102,19 @@ final class ReadingPDFView: PDFView {
         if let selection = currentSelection, let page = selection.pages.first, !(selection.string ?? "").isEmpty,
             selection.numberOfTextRanges(on: page) > 0
         {
-            move(to: page, character: selection.range(at: 0, on: page).location)
+            move(to: page, character: selection.range(at: 0, on: page).location, plays: event.clickCount == 2)
         } else if let page = page(for: point, nearest: false) {
             let place = convert(point, to: page)
             let character = page.characterIndex(at: place)
             guard character >= 0, character < page.numberOfCharacters else { return }
             // A PDF has no caret; the selected word shows where Play will start.
             currentSelection = page.selectionForWord(at: place)
-            move(to: page, character: character)
+            move(to: page, character: character, plays: event.clickCount == 2)
         }
     }
 
-    private func move(to page: PDFPage, character: Int) {
+    private func move(to page: PDFPage, character: Int, plays: Bool) {
         guard let index = document?.index(for: page), index < pageStarts.count else { return }
-        onCursor(pageStarts[index] + character)
+        (plays ? onPlay : onCursor)(pageStarts[index] + character)
     }
 }
