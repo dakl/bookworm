@@ -6,6 +6,7 @@ struct TextPane: NSViewRepresentable {
     let text: String
     let sentence: NSRange?
     let word: NSRange?
+    let onShow: (ReadingPage) -> Void
     let onCursor: (Int) -> Void
     let onPlay: (Int) -> Void
 
@@ -34,6 +35,7 @@ struct TextPane: NSViewRepresentable {
         view.isVerticallyResizable = true
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         scroll.documentView = view
+        onShow(view)
         return scroll
     }
 
@@ -50,7 +52,7 @@ struct TextPane: NSViewRepresentable {
                 NSAttributedString(
                     string: text,
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: 18), .foregroundColor: NSColor.labelColor,
+                        .font: NSFont.systemFont(ofSize: view.textSize), .foregroundColor: NSColor.labelColor,
                         .paragraphStyle: style,
                     ]))
             view.setSelectedRange(NSRange(location: 0, length: 0))
@@ -78,7 +80,25 @@ struct TextPane: NSViewRepresentable {
     }
 }
 
-final class ReadingTextView: NSTextView {
+/// The view the document is shown in, for the View and Edit menus.
+@MainActor
+protocol ReadingPage: AnyObject {
+    /// 1 is larger, -1 is smaller and 0 is the usual size.
+    func zoom(_ step: Int)
+    /// Selects `range` and brings it into view.
+    func find(_ range: NSRange)
+}
+
+/// The document offset to read from, on a Read from Here menu item.
+@MainActor
+func readFromHere(_ offset: Int, target: AnyObject, action: Selector) -> NSMenuItem {
+    let item = NSMenuItem(title: "Read from Here", action: action, keyEquivalent: "")
+    item.target = target
+    item.representedObject = offset
+    return item
+}
+
+final class ReadingTextView: NSTextView, ReadingPage {
     var onCursor: (Int) -> Void = { _ in }
     var onPlay: (Int) -> Void = { _ in }
     var lastSentence: NSRange?
@@ -96,6 +116,39 @@ final class ReadingTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
         if event.clickCount == 2 { onPlay(selectedRange().location) }
+    }
+
+    private static let usualSize = 18.0
+    private(set) var textSize = UserDefaults.standard.object(forKey: "textSize") as? Double ?? usualSize {
+        didSet { UserDefaults.standard.set(textSize, forKey: "textSize") }
+    }
+
+    func zoom(_ step: Int) {
+        textSize = step == 0 ? Self.usualSize : min(max(textSize + 2 * Double(step), 10), 48)
+        guard let textStorage else { return }
+        textStorage.addAttribute(
+            .font, value: NSFont.systemFont(ofSize: textSize), range: NSRange(location: 0, length: textStorage.length))
+        if let lastSentence { DispatchQueue.main.async { self.reveal(lastSentence) } }
+    }
+
+    func find(_ range: NSRange) {
+        guard NSMaxRange(range) <= string.utf16.count else { return }
+        setSelectedRange(range)
+        reveal(range)
+        showFindIndicator(for: range)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        let menu = super.menu(for: event) ?? NSMenu()  // selects the word under the pointer
+        let start = selectedRange().contains(index) ? selectedRange().location : index
+        menu.insertItem(readFromHere(start, target: self, action: #selector(playFromMenu)), at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
+
+    @objc private func playFromMenu(_ item: NSMenuItem) {
+        if let offset = item.representedObject as? Int { onPlay(offset) }
     }
 
     func reveal(_ range: NSRange) {

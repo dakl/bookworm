@@ -7,6 +7,7 @@ struct PDFPane: NSViewRepresentable {
     let pageStarts: [Int]
     let sentence: Sentence?
     let word: NSRange?
+    let onShow: (ReadingPage) -> Void
     let onCursor: (Int) -> Void
     let onPlay: (Int) -> Void
 
@@ -14,6 +15,7 @@ struct PDFPane: NSViewRepresentable {
         let view = ReadingPDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
+        onShow(view)
         return view
     }
 
@@ -30,7 +32,7 @@ struct PDFPane: NSViewRepresentable {
     }
 }
 
-final class ReadingPDFView: PDFView {
+final class ReadingPDFView: PDFView, ReadingPage {
     var pageStarts: [Int] = []
     var onCursor: (Int) -> Void = { _ in }
     var onPlay: (Int) -> Void = { _ in }
@@ -116,6 +118,51 @@ final class ReadingPDFView: PDFView {
             currentSelection = page.selectionForWord(at: place)
             move(to: page, character: character, plays: event.clickCount == 2)
         }
+    }
+
+    func zoom(_ step: Int) {
+        switch step {
+        case 1: zoomIn(nil)
+        case -1: zoomOut(nil)
+        default: autoScales = true
+        }
+        showPlace()
+    }
+
+    func find(_ range: NSRange) {
+        let found = selections([range], .selectedTextBackgroundColor)
+        guard let first = found.first else { return }
+        let whole = PDFSelection(document: first.pages[0].document ?? PDFDocument())
+        whole.add(found)
+        currentSelection = whole
+        if !isVisible(first) { reveal(first) }
+        onCursor(range.location)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let offset = offset(at: convert(event.locationInWindow, from: nil)) else { return menu }
+        menu.insertItem(readFromHere(offset, target: self, action: #selector(playFromMenu)), at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
+
+    @objc private func playFromMenu(_ item: NSMenuItem) {
+        if let offset = item.representedObject as? Int { onPlay(offset) }
+    }
+
+    /// The start of the selection under `point`, or the word there.
+    private func offset(at point: NSPoint) -> Int? {
+        guard let page = page(for: point, nearest: false), let index = document?.index(for: page),
+            index < pageStarts.count
+        else { return nil }
+        let character = page.characterIndex(at: convert(point, to: page))
+        guard character >= 0, character < page.numberOfCharacters else { return nil }
+        if let selection = currentSelection, selection.pages.first == page, selection.numberOfTextRanges(on: page) > 0 {
+            let range = selection.range(at: 0, on: page)
+            if range.contains(character) { return pageStarts[index] + range.location }
+        }
+        return pageStarts[index] + character
     }
 
     private func move(to page: PDFPage, character: Int, plays: Bool) {

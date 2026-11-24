@@ -18,8 +18,15 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published var notice: String?
     @Published private(set) var recent: [SavedDocument] = []
 
+    @Published var isFinding = false
+    @Published var findText = "" { didSet { if findText != oldValue { find() } } }
+    @Published private(set) var found: [NSRange] = []
+    @Published private(set) var foundIndex = 0
+
     let speech = SpeechEngine()
     let narrator: Narrator
+    weak var page: ReadingPage?
+    private var nowPlaying: NowPlaying?
     var openWindow: () -> Void = {}
     private var hotKey: HotKey?
     private var fetching: Task<Void, Never>?
@@ -37,6 +44,7 @@ final class GlowwormModel: NSObject, ObservableObject {
             MainActor.assumeIsolated { self?.readSelection() }
         }
         if hotKey == nil { notice = "Another app already uses the ⌃⌥R shortcut." }
+        nowPlaying = NowPlaying(narrator: narrator, title: $title)
         recent = library.documents
         saving = narrator.$currentWord.map { _ in }.merge(with: narrator.$isPlaying.map { _ in })
             .throttle(for: 2, scheduler: RunLoop.main, latest: true)
@@ -58,6 +66,8 @@ final class GlowwormModel: NSObject, ObservableObject {
     private func leaveDocument() {
         savePlace()
         openDocument = nil
+        isFinding = false
+        findText = ""
         NSApp.mainWindow?.makeFirstResponder(nil)  // out of the address field, so Space plays
     }
 
@@ -151,6 +161,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         leaveDocument()
         isFetching = false
         pdf = nil
+        pageStarts = []
         // One line ending, so the offsets Glowworm, the text view and the engine use all agree.
         text = string.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = title
@@ -169,6 +180,20 @@ final class GlowwormModel: NSObject, ObservableObject {
             let name = Locale(identifier: "en").localizedString(forLanguageCode: language.rawValue) ?? "another language"
             notice = "This looks like \(name). The Kokoro voices here are English only."
         }
+    }
+
+    /// Searches what is read aloud, so page headers and figure labels are not found.
+    private func find() {
+        found = matches(of: findText, in: narrator.sentenceList)
+        let place = narrator.location()
+        foundIndex = found.firstIndex { $0.location >= place } ?? 0
+        if !found.isEmpty { page?.find(found[foundIndex]) }
+    }
+
+    func findNext(_ step: Int) {
+        guard !found.isEmpty else { return }
+        foundIndex = (foundIndex + step + found.count) % found.count
+        page?.find(found[foundIndex])
     }
 
     private func showWindow() {
@@ -252,6 +277,13 @@ struct GlowwormApp: App {
                 Button("Read Clipboard") { delegate.model.readClipboard() }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
             }
+            CommandGroup(after: .textEditing) { FindMenu(model: delegate.model) }
+            CommandGroup(before: .toolbar) {
+                Button("Reset Zoom") { delegate.model.page?.zoom(0) }.keyboardShortcut("0")
+                Button("Zoom In") { delegate.model.page?.zoom(1) }.keyboardShortcut("+")
+                Button("Zoom Out") { delegate.model.page?.zoom(-1) }.keyboardShortcut("-")
+                Divider()
+            }
             CommandMenu("Playback") {
                 Button("Play or Pause") { delegate.model.narrator.toggle() }
                     .keyboardShortcut("p")
@@ -259,6 +291,11 @@ struct GlowwormApp: App {
                     .keyboardShortcut(.leftArrow)
                 Button("Next Sentence") { delegate.model.narrator.skip(1) }
                     .keyboardShortcut(.rightArrow)
+                Divider()
+                Button("Faster") { delegate.model.narrator.changeRate(1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Slower") { delegate.model.narrator.changeRate(-1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             }
         }
     }
@@ -277,22 +314,30 @@ struct RecentMenu: View {
     }
 }
 
+struct FindMenu: View {
+    @ObservedObject var model: GlowwormModel
+
+    var body: some View {
+        Group {
+            Button("Find…") { model.isFinding = true }.keyboardShortcut("f")
+                .disabled(model.text.isEmpty && model.pageStarts.isEmpty)
+            Button("Find Next") { model.findNext(1) }.keyboardShortcut("g")
+                .disabled(model.found.isEmpty)
+            Button("Find Previous") { model.findNext(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(model.found.isEmpty)
+        }
+    }
+}
+
 struct GlowwormView: View {
     @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
     @Environment(\.openWindow) private var openWindow
+    @State private var width = 760.0
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                TextField("Web address, or text to read", text: $model.address)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(readAddress)
-                if model.isFetching { ProgressView().controlSize(.small) }
-                Button("Read", action: readAddress).disabled(model.address.isEmpty)
-            }
-            .padding(12)
-            Divider()
+            if model.isFinding { FindBar(model: model) }
             if let message = model.notice ?? narrator.problem {
                 Label(message, systemImage: "info.circle")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,22 +347,40 @@ struct GlowwormView: View {
             if let pdf = model.pdf {
                 PDFPane(
                     document: pdf, pageStarts: model.pageStarts, sentence: narrator.currentSentence,
-                    word: narrator.currentWord, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
+                    word: narrator.currentWord, onShow: { model.page = $0 },
+                    onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
             } else if model.text.isEmpty {
                 ContentUnavailableView(
                     "Nothing to read yet", systemImage: "text.viewfinder",
-                    description: Text("Select text in any app and press ⌃⌥R, enter a web address above, or drop a PDF here."))
+                    description: Text("Select text in any app and press ⌃⌥R, enter a web address at the top, or drop a PDF here."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TextPane(
                     text: model.text, sentence: narrator.currentSentence?.range, word: narrator.currentWord,
-                    onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
+                    onShow: { model.page = $0 }, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
             }
             Divider()
-            controls.padding(12)
+            PlaybackBar(model: model, narrator: narrator).padding(12)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                TextField("Web address, or text to read", text: $model.address)
+                    .textFieldStyle(.roundedBorder)
+                    // Measured, because a toolbar hides a flexible field that does not fit at full width.
+                    .frame(width: min(420, max(120, width - 400)))
+                    .onSubmit(readAddress)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if model.isFetching {
+                    ProgressView().controlSize(.small).help("Opening the document")
+                } else {
+                    Button("Read", action: readAddress).disabled(model.address.isEmpty)
+                }
+            }
         }
         .navigationTitle(model.title)
         .frame(minWidth: 480, minHeight: 360)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .fileImporter(isPresented: $model.isChoosingFile, allowedContentTypes: [.pdf]) { result in
             if case .success(let file) = result { model.open(file) }
         }
@@ -328,6 +391,95 @@ struct GlowwormView: View {
         }
         .onOpenURL { model.open($0) }
         .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
+    }
+
+    private func readAddress() {
+        if !model.address.isEmpty { model.read(model.address) }
+    }
+}
+
+struct FindBar: View {
+    @ObservedObject var model: GlowwormModel
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack {
+            TextField("Find", text: $model.findText)
+                .textFieldStyle(.roundedBorder)
+                .focused($isFocused)
+                .onSubmit { model.findNext(1) }
+                .onExitCommand(perform: close)
+            Text(count).foregroundStyle(.secondary).monospacedDigit()
+            Group {
+                Button { model.findNext(-1) } label: { Image(systemName: "chevron.left") }
+                    .help("Previous match").accessibilityLabel("Previous match")
+                Button { model.findNext(1) } label: { Image(systemName: "chevron.right") }
+                    .help("Next match").accessibilityLabel("Next match")
+            }
+            .disabled(model.found.isEmpty)
+            Button("Done", action: close)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .onAppear { isFocused = true }
+        Divider()
+    }
+
+    private var count: String {
+        if model.findText.isEmpty { return "" }
+        return model.found.isEmpty ? "Not found" : "\(model.foundIndex + 1) of \(model.found.count)"
+    }
+
+    private func close() {
+        model.isFinding = false
+        model.findText = ""
+        NSApp.mainWindow?.makeFirstResponder(nil)  // so Space plays
+    }
+}
+
+struct PlaybackBar: View {
+    @ObservedObject var model: GlowwormModel
+    @ObservedObject var narrator: Narrator
+    @State private var dragged: Double?  // where a drag of the progress bar has come to
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if !isEmpty { progress }
+            controls
+        }
+        .disabled(isEmpty)
+    }
+
+    private var isEmpty: Bool { narrator.sentenceList.isEmpty }
+
+    private var progress: some View {
+        let fraction = dragged ?? narrator.fraction
+        return HStack(spacing: 12) {
+            Text(place(fraction))
+            Slider(value: Binding(get: { fraction }, set: { dragged = $0 })) { isDragging in
+                guard !isDragging, let target = dragged else { return }
+                dragged = nil
+                narrator.seek(to: target)
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Place in the document")
+            .accessibilityValue("\(place(fraction)), \(left(fraction))")
+            Text(left(fraction))
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+    }
+
+    private func place(_ fraction: Double) -> String {
+        guard !model.pageStarts.isEmpty else { return "\(Int(fraction * 100)) %" }
+        let location = narrator.location(at: dragged)
+        let page = (model.pageStarts.lastIndex { $0 <= location } ?? 0) + 1
+        return "Page \(page) of \(model.pageStarts.count)"
+    }
+
+    private func left(_ fraction: Double) -> String {
+        fraction >= 1 ? "Finished" : timeLeft((1 - fraction) * narrator.duration / narrator.rate)
     }
 
     private var controls: some View {
@@ -346,7 +498,7 @@ struct GlowwormView: View {
             if narrator.isWaiting { ProgressView().controlSize(.small) }
             Spacer()
             Picker("Speed", selection: $narrator.rate) {
-                ForEach([0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { Text("\($0.formatted())×").tag($0) }
+                ForEach(Narrator.rates, id: \.self) { Text("\($0.formatted())×").tag($0) }
             }
             .fixedSize()
             Picker("Voice", selection: $narrator.voice) {
@@ -356,11 +508,6 @@ struct GlowwormView: View {
             }
             .fixedSize()
         }
-        .disabled(model.text.isEmpty && model.pageStarts.isEmpty)
-    }
-
-    private func readAddress() {
-        if !model.address.isEmpty { model.read(model.address) }
     }
 
     /// "bm_george" is British, male: "George (UK)".

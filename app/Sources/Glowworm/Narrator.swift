@@ -12,6 +12,7 @@ final class Narrator: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isWaiting = false  // playing, but no audio ready yet
     @Published var problem: String?
+    static let rates = [0.75, 1, 1.25, 1.5, 1.75, 2]
     @Published var rate: Double = UserDefaults.standard.object(forKey: "rate") as? Double ?? 1 {
         didSet {
             pitch.rate = Float(rate)
@@ -45,7 +46,11 @@ final class Narrator: ObservableObject {
     private let pitch = AVAudioUnitTimePitch()
     private var timer: Timer?
 
-    private var sentenceList: [Sentence] = []
+    private(set) var sentenceList: [Sentence] = []
+    private var progress = Progress()
+    /// What the voice has said so far, to tell how long the rest takes. Starts with a guess.
+    private static let guess = (characters: 1700.0, seconds: 100.0)
+    private var pace = Narrator.guess
     private var clips: [Int: Clip] = [:]
     private var queue: [Scheduled] = []
     private var nextSentence = 0
@@ -81,6 +86,7 @@ final class Narrator: ObservableObject {
         requesting = nil
         clips = [:]
         sentenceList = sentences
+        progress = Progress(sentences)
         problem = sentenceList.isEmpty ? "There is nothing to read in that text." : nil
         nextSentence = 0
         startCharacter = nil
@@ -132,16 +138,45 @@ final class Narrator: ObservableObject {
         jump(toSentence: target, character: nil)
     }
 
+    /// The next faster or slower speed in the list.
+    func changeRate(_ step: Int) {
+        rate = (step > 0 ? Self.rates.first { $0 > rate } : Self.rates.last { $0 < rate }) ?? rate
+    }
+
+    /// Goes to the start of the sentence at `fraction`, playing only if it already was.
+    func seek(to fraction: Double) {
+        guard !sentenceList.isEmpty else { return }
+        jump(toSentence: progress.sentence(at: fraction), character: nil, plays: isPlaying)
+    }
+
+    // MARK: Progress
+
+    /// 0 at the start of the document, 1 when it has been read to the end.
+    var fraction: Double {
+        progress.fraction(
+            sentence: readingSentence, of: sentenceList, character: currentWord?.location ?? startCharacter)
+    }
+
+    /// Seconds the whole document takes at normal speed. An estimate, better the more has been heard.
+    var duration: Double { Double(progress.total) * pace.seconds / pace.characters }
+
+    /// Document offset of the place being read, or of the place at `fraction`.
+    func location(at fraction: Double? = nil) -> Int {
+        guard let last = sentenceList.indices.last else { return 0 }
+        if let fraction { return sentenceList[progress.sentence(at: fraction)].range.location }
+        return currentWord?.location ?? sentenceList[min(readingSentence, last)].range.location
+    }
+
     /// The sentence being heard, or the one that will be heard next.
     private var readingSentence: Int { queue.first?.sentence ?? nextSentence }
 
-    private func jump(toSentence index: Int, character: Int?) {
+    private func jump(toSentence index: Int, character: Int?, plays: Bool = true) {
         stop()
         cursor = nil
         nextSentence = index
         startCharacter = character
         place = character ?? sentenceList[index].range.location
-        resume()
+        if plays { resume() } else { currentSentence = sentenceList[index] }
     }
 
     private func restartWithNewVoice() {
@@ -155,6 +190,7 @@ final class Narrator: ObservableObject {
         generation += 1
         requesting = nil
         clips = [:]
+        pace = Self.guess
         nextSentence = sentence
         startCharacter = character
         if wasPlaying { resume() }
@@ -251,6 +287,8 @@ final class Narrator: ObservableObject {
             requesting = nil
             if let clip {
                 clips[wanted] = clip
+                pace.characters += Double(sentence.text.utf16.count)
+                pace.seconds += Double(clip.samples.count) / Self.sampleRate
                 if isPlaying { pump() }
             } else {
                 pause()
