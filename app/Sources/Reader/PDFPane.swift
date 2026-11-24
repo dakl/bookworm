@@ -1,0 +1,107 @@
+import PDFKit
+import SwiftUI
+
+/// The PDF itself, with the sentence and the word being read highlighted on the page.
+struct PDFPane: NSViewRepresentable {
+    let document: PDFDocument
+    let pageStarts: [Int]
+    let sentence: Sentence?
+    let word: NSRange?
+    let onCursor: (Int) -> Void
+
+    func makeNSView(context: Context) -> ReadingPDFView {
+        let view = ReadingPDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        return view
+    }
+
+    func updateNSView(_ view: ReadingPDFView, context: Context) {
+        if view.document !== document {
+            view.document = document
+            view.autoScales = true  // a zoom of the last document turns this off
+            DispatchQueue.main.async { view.goToFirstPage(nil) }  // after the new pages are laid out
+        }
+        view.pageStarts = pageStarts
+        view.onCursor = onCursor
+        view.highlight(sentence, word: word)
+    }
+}
+
+final class ReadingPDFView: PDFView {
+    var pageStarts: [Int] = []
+    var onCursor: (Int) -> Void = { _ in }
+    private var lastSentence: Sentence?
+    private var lastWord: NSRange?
+    private var sentenceSelections: [PDFSelection] = []
+    private var wordSelections: [PDFSelection] = []
+
+    func highlight(_ sentence: Sentence?, word: NSRange?) {
+        guard sentence != lastSentence || word != lastWord else { return }
+        let follows = sentence != lastSentence || wordSelections.contains(where: isVisible)
+        if sentence != lastSentence {
+            sentenceSelections = selections(sentence?.pieces ?? [], .controlAccentColor.withAlphaComponent(0.18))
+        }
+        wordSelections = selections(word.map { [$0] } ?? [], .systemYellow)
+        lastSentence = sentence
+        lastWord = word
+        highlightedSelections = sentenceSelections + wordSelections
+        // Follow the reading unless the reader has scrolled away within this sentence.
+        if follows, let first = wordSelections.first, !isVisible(first) { reveal(first) }
+    }
+
+    /// PDFKit's selections for document ranges, one for each page a range touches.
+    private func selections(_ ranges: [NSRange], _ color: NSColor) -> [PDFSelection] {
+        ranges.flatMap { range -> [PDFSelection] in
+            guard let first = pageStarts.lastIndex(where: { $0 <= range.location }) else { return [] }
+            return (first..<pageStarts.count).prefix { pageStarts[$0] < NSMaxRange(range) }.compactMap { index in
+                guard let page = document?.page(at: index) else { return nil }
+                let whole = NSRange(location: pageStarts[index], length: page.numberOfCharacters)
+                guard let part = range.intersection(whole), part.length > 0 else { return nil }
+                let local = NSRange(location: part.location - whole.location, length: part.length)
+                let selection = page.selection(for: local)
+                selection?.color = color
+                return selection
+            }
+        }
+    }
+
+    private func rect(_ selection: PDFSelection) -> CGRect? {
+        guard let page = selection.pages.first, let view = documentView else { return nil }
+        return convert(convert(selection.bounds(for: page), from: page), to: view)
+    }
+
+    private func isVisible(_ selection: PDFSelection) -> Bool {
+        guard let rect = rect(selection), let view = documentView else { return false }
+        return view.visibleRect.contains(rect)
+    }
+
+    private func reveal(_ selection: PDFSelection) {
+        guard let rect = rect(selection), let view = documentView else { return }
+        // Room on both sides, so the next lines are in view as well.
+        view.scrollToVisible(rect.insetBy(dx: -20, dy: -view.visibleRect.height * 0.35))
+    }
+
+    // PDFView tracks the whole drag inside mouseDown, so a drag selection is done when super returns.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        if let selection = currentSelection, let page = selection.pages.first, !(selection.string ?? "").isEmpty,
+            selection.numberOfTextRanges(on: page) > 0
+        {
+            move(to: page, character: selection.range(at: 0, on: page).location)
+        } else if let page = page(for: point, nearest: false) {
+            let place = convert(point, to: page)
+            let character = page.characterIndex(at: place)
+            guard character >= 0, character < page.numberOfCharacters else { return }
+            // A PDF has no caret; the selected word shows where Play will start.
+            currentSelection = page.selectionForWord(at: place)
+            move(to: page, character: character)
+        }
+    }
+
+    private func move(to page: PDFPage, character: Int) {
+        guard let index = document?.index(for: page), index < pageStarts.count else { return }
+        onCursor(pageStarts[index] + character)
+    }
+}

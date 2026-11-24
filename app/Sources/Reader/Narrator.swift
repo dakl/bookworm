@@ -8,7 +8,7 @@ private let log = Logger(subsystem: "local.reader", category: "narrator")
 @MainActor
 final class Narrator: ObservableObject {
     @Published private(set) var currentWord: NSRange?
-    @Published private(set) var currentSentence: NSRange?
+    @Published private(set) var currentSentence: Sentence?
     @Published private(set) var isPlaying = false
     @Published private(set) var isWaiting = false  // playing, but no audio ready yet
     @Published var problem: String?
@@ -71,12 +71,12 @@ final class Narrator: ObservableObject {
 
     // MARK: Controls
 
-    func load(_ text: String) {
+    func load(_ sentences: [Sentence]) {
         stop()
         generation += 1
         requesting = nil
         clips = [:]
-        sentenceList = sentences(in: text)
+        sentenceList = sentences
         problem = sentenceList.isEmpty ? "There is nothing to read in that text." : nil
         nextSentence = 0
         startCharacter = nil
@@ -194,7 +194,7 @@ final class Narrator: ObservableObject {
         }
         let time = Double(heard - item.start) / Self.sampleRate + item.offset
         let range = word(at: time, in: clip.words)?.range
-        let sentence = sentenceList[item.sentence].range
+        let sentence = sentenceList[item.sentence]
         if sentence != currentSentence { currentSentence = sentence }
         if let range, range != currentWord {
             currentWord = range
@@ -239,7 +239,7 @@ final class Narrator: ObservableObject {
             let samples = data.withUnsafeBytes { raw in raw.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
             let words = (reply.words ?? []).map { row in
                 Word(
-                    range: NSRange(location: sentence.range.location + Int(row[0]), length: Int(row[1] - row[0])),
+                    range: sentence.documentRange(NSRange(location: Int(row[0]), length: Int(row[1] - row[0]))),
                     start: row[2], end: row[3])
             }
             return Clip(samples: samples, words: words)
