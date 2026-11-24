@@ -42,10 +42,15 @@ func sentences(in text: String) -> [Sentence] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = paragraph
         let offset = NSRange(range, in: text).location
+        var pending: Range<String.Index>?
         tokenizer.enumerateTokens(in: paragraph.startIndex..<paragraph.endIndex) { token, _ in
-            let sentence = String(paragraph[token])
+            let joined = (pending?.lowerBound ?? token.lowerBound)..<token.upperBound
+            pending = joined
+            if joined.upperBound < paragraph.endIndex, endsInAbbreviation(paragraph[joined]) { return true }
+            pending = nil
+            let sentence = String(paragraph[joined])
             if sentence.contains(where: { $0.isLetter || $0.isNumber }) {
-                var found = NSRange(token, in: paragraph)
+                var found = NSRange(joined, in: paragraph)
                 found.location += offset
                 result.append(Sentence(text: sentence, range: found))
             }
@@ -53,6 +58,15 @@ func sentences(in text: String) -> [Sentence] {
         }
     }
     return result
+}
+
+/// "see Fig." or "B. P." or a bare "2.": the tokenizer ended a sentence that goes on.
+private func endsInAbbreviation(_ text: Substring) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    let abbreviation = #"(^|[\s(\[])(Figs?|FIGS?|Eqs?|Eqns?|Secs?|Refs?|Tabs?|Chaps?|cf|vs|al|e\.g|i\.e|resp|approx|[A-Z])\.$|[(\[]$"#
+    let label = #"^((Figure|FIGURE|Fig\.|FIG\.|Table|TABLE) ?)?([\dIVX]+\.)+$"#
+    return trimmed.range(of: abbreviation, options: .regularExpression) != nil
+        || trimmed.range(of: label, options: .regularExpression) != nil
 }
 
 /// The whole string as a web address, or nil when it is anything else.

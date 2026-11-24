@@ -102,9 +102,13 @@ final class Narrator: ObservableObject {
     /// Never starts or stops the sound; the next Play does.
     func moveCursor(to character: Int) { cursor = character }
 
-    /// The sentence under `character`, or the next one when it is in a gap.
+    /// The sentence under `character`, or the next one on the page when it is in a gap.
+    /// Reading order is not page order in a PDF, so this is a search and not a first match.
     private func sentenceIndex(at character: Int) -> Int {
-        sentenceList.firstIndex { NSMaxRange($0.range) > character } ?? sentenceList.count - 1
+        sentenceList.firstIndex { $0.range.contains(character) && $0.pieces.contains { $0.contains(character) } }
+            ?? sentenceList.indices.filter { sentenceList[$0].range.location > character }
+            .min { sentenceList[$0].range.location < sentenceList[$1].range.location }
+            ?? sentenceList.count - 1
     }
 
     func skip(_ count: Int) {
