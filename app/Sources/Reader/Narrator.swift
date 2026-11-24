@@ -1,0 +1,271 @@
+import AVFoundation
+import Combine
+import os
+
+private let log = Logger(subsystem: "local.reader", category: "narrator")
+
+/// Plays a document sentence by sentence and says which word is being heard.
+@MainActor
+final class Narrator: ObservableObject {
+    @Published private(set) var currentWord: NSRange?
+    @Published private(set) var currentSentence: NSRange?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isWaiting = false  // playing, but no audio ready yet
+    @Published var problem: String?
+    @Published var rate: Double = UserDefaults.standard.object(forKey: "rate") as? Double ?? 1 {
+        didSet {
+            pitch.rate = Float(rate)
+            UserDefaults.standard.set(rate, forKey: "rate")
+        }
+    }
+    @Published var voice: String = UserDefaults.standard.string(forKey: "voice") ?? "bm_george" {
+        didSet {
+            UserDefaults.standard.set(voice, forKey: "voice")
+            if voice != oldValue { restartWithNewVoice() }
+        }
+    }
+
+    private struct Clip {
+        let samples: [Float]
+        let words: [Word]
+    }
+
+    private struct Scheduled {
+        let sentence: Int
+        let start: AVAudioFramePosition  // on the player's own clock
+        let end: AVAudioFramePosition
+        let offset: Double  // seconds skipped at the front of the clip
+    }
+
+    private static let sampleRate = 24000.0
+    private let format = AVAudioFormat(standardFormatWithSampleRate: Narrator.sampleRate, channels: 1)!
+    private let speech: SpeechEngine
+    private let audio = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let pitch = AVAudioUnitTimePitch()
+    private var timer: Timer?
+
+    private var sentenceList: [Sentence] = []
+    private var clips: [Int: Clip] = [:]
+    private var queue: [Scheduled] = []
+    private var nextSentence = 0
+    private var startCharacter: Int?  // first character to speak after a jump
+    private var cursor: Int?  // moved by the reader since the last play; Play starts here
+    private var nextFrame: AVAudioFramePosition = 0
+    private var requesting: Task<Void, Never>?
+    private var generation = 0  // bumped when clips in flight become worthless
+
+    init(speech: SpeechEngine) {
+        self.speech = speech
+        audio.attach(player)
+        audio.attach(pitch)
+        audio.connect(player, to: pitch, format: format)
+        audio.connect(pitch, to: audio.mainMixerNode, format: format)
+        pitch.rate = Float(rate)
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: audio, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.outputChanged() }
+        }
+    }
+
+    // MARK: Controls
+
+    func load(_ text: String) {
+        stop()
+        generation += 1
+        requesting = nil
+        clips = [:]
+        sentenceList = sentences(in: text)
+        problem = sentenceList.isEmpty ? "There is nothing to read in that text." : nil
+        nextSentence = 0
+        startCharacter = nil
+        cursor = nil
+    }
+
+    func play() {
+        guard !sentenceList.isEmpty, !isPlaying else { return }
+        if let cursor { return jump(toSentence: sentenceIndex(at: cursor), character: cursor) }
+        if queue.isEmpty, nextSentence >= sentenceList.count { nextSentence = 0 }
+        resume()
+    }
+
+    func pause() {
+        player.pause()
+        isPlaying = false
+        isWaiting = false
+        timer?.invalidate()
+    }
+
+    func toggle() { isPlaying ? pause() : play() }
+
+    /// Never starts or stops the sound; the next Play does.
+    func moveCursor(to character: Int) { cursor = character }
+
+    /// The sentence under `character`, or the next one when it is in a gap.
+    private func sentenceIndex(at character: Int) -> Int {
+        sentenceList.firstIndex { NSMaxRange($0.range) > character } ?? sentenceList.count - 1
+    }
+
+    func skip(_ count: Int) {
+        guard !sentenceList.isEmpty else { return }
+        let target = min(max(readingSentence + count, 0), sentenceList.count - 1)
+        jump(toSentence: target, character: nil)
+    }
+
+    /// The sentence being heard, or the one that will be heard next.
+    private var readingSentence: Int { queue.first?.sentence ?? nextSentence }
+
+    private func jump(toSentence index: Int, character: Int?) {
+        stop()
+        cursor = nil
+        nextSentence = index
+        startCharacter = character
+        resume()
+    }
+
+    private func restartWithNewVoice() {
+        guard !sentenceList.isEmpty else { return }
+        let wasPlaying = isPlaying
+        let sentence = readingSentence
+        let character = currentWord?.location
+        stop()
+        generation += 1
+        requesting = nil
+        clips = [:]
+        nextSentence = sentence
+        startCharacter = character
+        if wasPlaying { resume() }
+    }
+
+    /// Headphones came or went: the engine has stopped, so pick up at the same word.
+    private func outputChanged() {
+        guard isPlaying else { return }
+        let sentence = readingSentence
+        let character = currentWord?.location
+        jump(toSentence: sentence, character: character)
+    }
+
+    private func stop() {
+        player.stop()  // also resets the player's clock to zero
+        queue = []
+        nextFrame = 0
+        pause()
+        currentWord = nil
+        currentSentence = nil
+    }
+
+    private func resume() {
+        do { if !audio.isRunning { try audio.start() } } catch {
+            problem = "The sound output did not start: \(error.localizedDescription)"
+            return
+        }
+        player.play()
+        isPlaying = true
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // keeps going while a menu or scroll is live
+        self.timer = timer
+        pump()
+    }
+
+    // MARK: Clock
+
+    private var playedFrames: AVAudioFramePosition {
+        guard let render = player.lastRenderTime, render.isSampleTimeValid,
+            let time = player.playerTime(forNodeTime: render)
+        else { return 0 }
+        return time.sampleTime
+    }
+
+    private func tick() {
+        let played = playedFrames
+        // What is rendered now is heard later, by 100 ms or more on Bluetooth.
+        let latency = audio.outputNode.presentationLatency + pitch.latency
+        let heard = played - AVAudioFramePosition(latency * rate * Self.sampleRate)
+        while let first = queue.first, heard >= first.end { queue.removeFirst() }
+        pump()
+        isWaiting = queue.isEmpty
+        guard let item = queue.first, heard >= item.start, let clip = clips[item.sentence] else {
+            if queue.isEmpty, nextSentence >= sentenceList.count { stop() }
+            return
+        }
+        let time = Double(heard - item.start) / Self.sampleRate + item.offset
+        let range = word(at: time, in: clip.words)?.range
+        let sentence = sentenceList[item.sentence].range
+        if sentence != currentSentence { currentSentence = sentence }
+        if let range, range != currentWord {
+            currentWord = range
+            log.debug("word \(range.location) sentence \(item.sentence) at \(time, format: .fixed(precision: 3))")
+        }
+    }
+
+    // MARK: Supply
+
+    private func pump() {
+        while queue.count < 2, nextSentence < sentenceList.count, let clip = clips[nextSentence] {
+            schedule(clip, sentence: nextSentence)
+            nextSentence += 1
+            startCharacter = nil
+        }
+        // Keep the clips around the reading point only; a long article is a lot of samples.
+        let reading = readingSentence
+        clips = clips.filter { $0.key >= reading - 2 && $0.key <= reading + 6 }
+        // One request at a time, so that after a jump at most one stale sentence is in the way.
+        guard requesting == nil,
+            let wanted = (reading..<min(reading + 4, sentenceList.count)).first(where: { clips[$0] == nil })
+        else { return }
+        let sentence = sentenceList[wanted]
+        let generation = generation
+        requesting = Task {
+            let clip = await clip(for: sentence)
+            guard generation == self.generation else { return }
+            requesting = nil
+            if let clip {
+                clips[wanted] = clip
+                if isPlaying { pump() }
+            } else {
+                pause()
+            }
+        }
+    }
+
+    private func clip(for sentence: Sentence) async -> Clip? {
+        do {
+            let reply = try await speech.speak(sentence.text, voice: voice)
+            let data = Data(base64Encoded: reply.audio ?? "") ?? Data()
+            let samples = data.withUnsafeBytes { raw in raw.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
+            let words = (reply.words ?? []).map { row in
+                Word(
+                    range: NSRange(location: sentence.range.location + Int(row[0]), length: Int(row[1] - row[0])),
+                    start: row[2], end: row[3])
+            }
+            return Clip(samples: samples, words: words)
+        } catch {
+            problem = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func schedule(_ clip: Clip, sentence: Int) {
+        var offset = 0.0
+        if let startCharacter, let word = clip.words.first(where: { NSMaxRange($0.range) > startCharacter }) {
+            offset = word.start
+        }
+        let first = min(Int(offset * Self.sampleRate), clip.samples.count)
+        let count = clip.samples.count - first
+        guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))
+        else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        clip.samples.withUnsafeBufferPointer { samples in
+            buffer.floatChannelData![0].update(from: samples.baseAddress! + first, count: count)
+        }
+        // An explicit start time, because the player's clock runs on through a gap in the supply.
+        let start = max(nextFrame, playedFrames + 2400)
+        player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: start, atRate: Self.sampleRate))
+        nextFrame = start + AVAudioFramePosition(count)
+        queue.append(Scheduled(sentence: sentence, start: start, end: nextFrame, offset: offset))
+    }
+}
