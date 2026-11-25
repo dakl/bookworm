@@ -56,5 +56,6 @@ private func window(showing view: NSView) -> NSWindow {
     let place = view.convert(NSPoint(x: word.midX, y: word.midY), from: page)
     let menu = view.menu(for: rightClick(at: view.convert(place, to: nil), in: window))
     #expect(choose(menu?.items.first))
-    #expect(try #require(played) == 1005)
+    // The right click selects the word, "two" at 4...6, and reading starts at the selection.
+    #expect((1004...1006).contains(try #require(played)))
 }

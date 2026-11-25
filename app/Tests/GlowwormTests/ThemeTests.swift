@@ -6,7 +6,8 @@ import Testing
 @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
 func printIsReadableOnTheDesk(name: NSAppearance.Name) throws {
     try #require(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
-        for desk in [Desk.top, Desk.underPage, Desk.bar, Desk.row] {
+        // Not underPage: only PDF pages lie on it. In the dark the bar has its colour, and is checked here.
+        for desk in [Desk.top, Desk.bar, Desk.row] {
             #expect(contrast(Desk.text, desk) >= 7)
             #expect(contrast(Desk.secondary, desk) >= 4.5)
         }
