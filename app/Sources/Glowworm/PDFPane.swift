@@ -132,7 +132,10 @@ final class ReadingPDFView: PDFView, ReadingPage {
 
     private func rect(_ selection: PDFSelection) -> CGRect? {
         guard let page = selection.pages.first, let view = documentView else { return nil }
-        return convert(convert(selection.bounds(for: page), from: page), to: view)
+        let rect = convert(convert(selection.bounds(for: page), from: page), to: view)
+        // PDFKit can return NaN here, and a view given a NaN frame crashes the app (2026-11-25).
+        guard [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { return nil }
+        return rect
     }
 
     private func isVisible(_ selection: PDFSelection) -> Bool {
