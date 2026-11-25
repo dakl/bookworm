@@ -578,7 +578,7 @@ struct GlowwormView: View {
             ForEach(Marker.allCases) { marker in
                 Button { model.mark(marker) } label: { MarkerDot(marker: marker, isLatest: marker == model.marker) }
                     .help(model.canMark
-                        ? "Highlight the selection in \(marker.name.lowercased()) (⌘\(marker.key)\(marker == model.marker ? " or ⇧⌘Z" : ""))"
+                        ? "Highlight the selection in \(marker.name.lowercased()) (⌘\(String(marker.key))\(marker == model.marker ? " or ⇧⌘Z" : ""))"
                         : "Only a PDF on this Mac can keep highlights")
                     .accessibilityLabel("Highlight in \(marker.name)")
                     .background(HintAnchor(keys: "⌘\(marker.key)", anchors: anchors))

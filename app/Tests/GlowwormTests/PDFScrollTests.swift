@@ -33,15 +33,16 @@ private func wheel(_ delta: Int32, over view: NSView) -> NSEvent {
     scroll.reflectScrolledClipView(clip)
     func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
     settle()
-    // The document view is not flipped: lower in the document is a smaller y.
+    // Lower in the document is a larger y when the view is flipped, and a smaller one when it is not.
+    let down: CGFloat = clip.isFlipped ? 1 : -1
     var before = clip.bounds.origin.y
     scroll.scrollWheel(with: wheel(-60, over: view))
     settle()
-    #expect(clip.bounds.origin.y < before)
+    #expect((clip.bounds.origin.y - before) * down > 0)
     before = clip.bounds.origin.y
     scroll.scrollWheel(with: wheel(60, over: view))
     settle()
-    #expect(clip.bounds.origin.y > before)
+    #expect((clip.bounds.origin.y - before) * down < 0)
     before = clip.bounds.origin.y
     view.layoutDocumentView()
     settle()
