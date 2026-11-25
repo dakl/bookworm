@@ -152,18 +152,26 @@ struct ScriptReader {
         switch reason {
         case "reference":
             if let references { return n >= references }
-            return sentence.contains(where: \.isNumber)
+            // Without a heading: an entry has a number, or is a piece such as "Phys. Rev." near the end.
+            return sentence.contains(where: \.isNumber) || (sentence.count < 30 && n * 2 > sentences.count)
         case "author":
             if let abstract { if n < abstract { return true } }
             let names = words.count { $0.first?.isUppercase == true || $0.contains("@") || $0.contains(where: \.isNumber) }
             return names * 2 >= words.count
         case "table":
+            // A sentence that the page ran together with a table has the small words of prose.
+            let small = Set(words.map { $0.lowercased() }).intersection(Self.proseWords)
+            if small.count >= 4 { return false }
             let numbers = words.count { $0.contains(where: \.isNumber) || !$0.contains(where: \.isLetter) }
             let isProse = words.count >= 8 && sentence.trimmingCharacters(in: .whitespaces).last.map { ".!?".contains($0) } == true
             return !isProse || numbers * 3 >= words.count
         default: return false
         }
     }
+
+    private static let proseWords: Set<String> = [
+        "the", "of", "to", "in", "and", "is", "are", "we", "our", "that", "for", "with", "as", "on", "by",
+    ]
 
     /// In brackets, or with no words at all, such as a raised "12,13".
     private func isCitation(_ text: String) -> Bool {
@@ -176,18 +184,31 @@ struct ScriptReader {
 
     /// Numbers, symbols, short forms and broken words may be said in another way; plain words may not.
     private func canSay(_ say: String, for find: String) -> Bool {
-        func letters(_ text: String) -> String { text.lowercased().filter(\.isLetter) }
+        func letters(_ text: some StringProtocol) -> String { text.lowercased().filter(\.isLetter) }
         if letters(say) == letters(find) { return true }  // a broken word put together, or a symbol dropped
-        guard say.count < 20 * find.count + 40, find.count < 200 else { return false }
-        let plain = find.split(separator: " ").count(where: isPlainWord)
+        guard say.count < 6 * find.count + 30, find.count < 200 else { return false }
+        let words = find.split(separator: " ")
+        let plain = words.filter(isPlainWord)
         // An equation can have a word or two in it, as in "where x = 2".
-        return plain == 0 || plain * 2 < find.split(separator: " ").count
+        if plain.count * 2 < words.count { return true }
+        // "Figure 1" may become "figure one": the plain words are all still there, in order.
+        var spoken = say.split { $0 == " " || $0 == "-" }.map(letters)[...]
+        return plain.count < words.count
+            && plain.flatMap { $0.split(separator: "-") }.map(letters).allSatisfy { word in
+                guard let index = spoken.firstIndex(of: word) else { return false }
+                spoken = spoken[(index + 1)...]
+                return true
+            }
     }
+
+    private static let shortWords = Set(
+        "ah am an as at be by do go he hi if in is it me my no of oh ok on or so to up us we".split(separator: " ").map(String.init))
 
     private func isPlainWord(_ word: Substring) -> Bool {
         let core = word.trimmingCharacters(in: CharacterSet(charactersIn: ",;:!?()[]“”\"'‘’."))
         guard core.count > 1, core.allSatisfy({ $0.isLetter || $0 == "-" || $0 == "’" }) else { return false }
         if word.hasSuffix("."), core.count <= 5 { return false }  // "Fig."
+        if core.count == 2, !Self.shortWords.contains(core.lowercased()) { return false }  // "Hz", or a symbol such as "dk"
         if core.unicodeScalars.contains(where: { !$0.isASCII && CharacterSet.letters.contains($0) && !isLatin($0) }) { return false }
         return core.dropFirst().allSatisfy { $0.isLowercase || $0 == "-" || $0 == "’" }  // "GPUs" and "VGG" are short forms
     }

@@ -59,3 +59,21 @@ private func read(_ reply: String) -> (edits: [Script.Edit], refused: Int) {
     #expect(Script(edits: edits).applied(to: [sentence])[0].speech.isEmpty)
     #expect(Spoken("Nothing here [4].", [.init(sentence: "", find: "[4]", say: "")]).text == "Nothing here.")
 }
+
+@Test func aQuoteMayHoldPlainWordsThatAreStillSaid() {
+    let text = ["Figure 1 shows 3.6 billion steps at 75 Hz, with mean 0 and variance dk."]
+    func count(_ find: String, _ say: String) -> Int {
+        ScriptReader(text).read(#"{"n": 0, "find": "\#(find)", "say": "\#(say)"}"#, part: 0..<1).edits.count
+    }
+    #expect(count("Figure 1", "Figure one") == 1)
+    #expect(count("3.6 billion", "three point six billion") == 1)
+    #expect(count("75 Hz", "seventy-five hertz") == 1)
+    #expect(count("mean 0 and variance dk", "mean zero and variance d k") == 1)
+    #expect(count("3.6 billion", "three point six million") == 0)
+    #expect(count("shows 3.6 billion steps", "three point six billion steps") == 0)
+}
+
+@Test func proseThatRanIntoATableIsNotLeftOut() {
+    let text = ["To evaluate the importance of the parts we varied our model in 4 ways 512 2048 8 64 64 0.1 0.1 25.8 65."]
+    #expect(ScriptReader(text).read(#"{"n": 0, "skip": "table"}"#, part: 0..<1).refused == 1)
+}
