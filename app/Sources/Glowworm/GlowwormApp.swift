@@ -33,7 +33,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     var openWindow: () -> Void = {}
     private var hotKey: HotKey?
     private var fetching: Task<Void, Never>?
-    private let library = Library.standard
+    private let library: Library
     @Published private(set) var openDocument: String?  // its id in the library; nil for text that is not kept
     private var saving: AnyCancellable?
     private var loading: AnyCancellable?
@@ -44,7 +44,8 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published var marker = Marker.latest { didSet { Marker.latest = marker } }
     @Published private(set) var hasUnsavedHighlights = false
 
-    override init() {
+    init(library: Library = .standard) {
+        self.library = library
         narrator = Narrator(speech: speech)
         super.init()
         speech.onExit = { [weak self] in self?.notice = $0 }
@@ -178,6 +179,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         if document.id == openDocument { return }
         if document.source.isFileURL { return open(document.source) }
         fetching?.cancel()
+        isFetching = false  // a cancelled fetch leaves it on
         do {
             let content = try library.content(of: document)
             guard content.starts(with: Data("%PDF".utf8)) else {
