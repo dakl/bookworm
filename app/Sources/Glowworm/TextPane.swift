@@ -23,6 +23,7 @@ struct TextPane: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         // TextKit 1, for temporary attributes: highlights that do not touch the text itself.
         let view = ReadingTextView(usingTextLayoutManager: false)
+        view.textContainer?.replaceLayoutManager(LampLayout())
         // Editable for the caret and the arrow keys only: the delegate refuses every change.
         view.isEditable = true
         view.delegate = context.coordinator
@@ -30,10 +31,14 @@ struct TextPane: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.drawsBackground = false
-        view.textContainerInset = NSSize(width: 32, height: 28)
+        view.insertionPointColor = Desk.lamp
         view.autoresizingMask = [.width]
         view.isVerticallyResizable = true
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets.bottom = Desk.playerHeight
+        scroll.scrollerInsets.bottom = -Desk.playerHeight
         scroll.documentView = view
         onShow(view)
         return scroll
@@ -52,7 +57,7 @@ struct TextPane: NSViewRepresentable {
                 NSAttributedString(
                     string: text,
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: view.textSize), .foregroundColor: NSColor.labelColor,
+                        .font: NSFont.systemFont(ofSize: view.textSize), .foregroundColor: Desk.text,
                         .paragraphStyle: style,
                     ]))
             view.setSelectedRange(NSRange(location: 0, length: 0))
@@ -66,12 +71,13 @@ struct TextPane: NSViewRepresentable {
         layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
         if let sentence, NSMaxRange(sentence) <= whole.length {
             layout.addTemporaryAttribute(
-                .backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.14), forCharacterRange: sentence)
+                .backgroundColor, value: Desk.lamp.withAlphaComponent(0.14), forCharacterRange: sentence)
         }
         if let word, NSMaxRange(word) <= whole.length {
             layout.addTemporaryAttributes(
-                [.backgroundColor: NSColor.systemYellow, .foregroundColor: NSColor.black], forCharacterRange: word)
+                [.backgroundColor: Desk.lamp, .foregroundColor: Desk.ink], forCharacterRange: word)
         }
+        view.setNeedsDisplay(view.visibleRect)  // the glow reaches outside the word
         // Scroll once per sentence, so scrolling by hand is not fought on every word.
         if sentence != view.lastSentence {
             view.lastSentence = sentence
@@ -118,6 +124,13 @@ final class ReadingTextView: NSTextView, ReadingPage {
         if event.clickCount == 2 { onPlay(selectedRange().location) }
     }
 
+    // A column in the middle: long lines are hard to follow.
+    override func setFrameSize(_ size: NSSize) {
+        let inset = NSSize(width: max(32, (size.width - 680) / 2), height: 32)
+        if textContainerInset != inset { textContainerInset = inset }
+        super.setFrameSize(size)
+    }
+
     private static let usualSize = 18.0
     private(set) var textSize = UserDefaults.standard.object(forKey: "textSize") as? Double ?? usualSize {
         didSet { UserDefaults.standard.set(textSize, forKey: "textSize") }
@@ -157,13 +170,32 @@ final class ReadingTextView: NSTextView, ReadingPage {
         let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
             .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
         let visible = visibleRect
-        if rect.minY >= visible.minY, rect.maxY <= visible.minY + visible.height * 0.75 { return }
+        if rect.minY >= visible.minY, rect.maxY <= visible.minY + (visible.height - Desk.playerHeight) * 0.8 { return }
         guard let clip = enclosingScrollView?.contentView else { return }
-        let top = max(0, min(rect.minY - visible.height * 0.25, bounds.height - visible.height))
+        let top = max(0, min(rect.minY - visible.height * 0.25, bounds.height + Desk.playerHeight - visible.height))
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
             clip.animator().setBoundsOrigin(NSPoint(x: 0, y: top))
         }
         enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+}
+
+/// Round corners for the sentence and the word, and the glow of the word.
+private final class LampLayout: NSLayoutManager {
+    override func fillBackgroundRectArray(
+        _ rects: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor
+    ) {
+        NSGraphicsContext.saveGraphicsState()
+        if color.alphaComponent == 1, color == Desk.lamp {
+            let glow = NSShadow()
+            glow.shadowColor = NSColor(hex: 0xFFC800).withAlphaComponent(0.6)
+            glow.shadowBlurRadius = 10
+            glow.set()
+        }
+        for index in 0..<count {
+            NSBezierPath(roundedRect: rects[index].insetBy(dx: -1, dy: 0), xRadius: 3, yRadius: 3).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

@@ -4,6 +4,7 @@ import PDFKit
 struct PDFContent {
     let pageStarts: [Int]  // document offset of each page's first character
     let sentences: [Sentence]
+    var title: String?
 }
 
 struct PDFLine {
@@ -41,7 +42,29 @@ func pdfContent(_ document: PDFDocument) -> PDFContent {
         }
         offset += string.length
     }
-    return PDFContent(pageStarts: pageStarts, sentences: pdfSentences(lines))
+    let stored = document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+    return PDFContent(
+        pageStarts: pageStarts, sentences: pdfSentences(lines), title: storedTitle(stored) ?? printedTitle(lines))
+}
+
+/// The title kept in the file, unless it is only a file name or a placeholder: two words at least.
+func storedTitle(_ title: String?) -> String? {
+    guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), title.contains(" "),
+        !title.lowercased().hasPrefix("untitled"), !title.hasPrefix("Microsoft Word"), !title.hasPrefix("PowerPoint"),
+        title.range(of: #"\.\w{2,4}$"#, options: .regularExpression) == nil
+    else { return nil }
+    return title
+}
+
+/// The largest type on the first page, when it is larger than the text.
+func printedTitle(_ lines: [PDFLine]) -> String? {
+    let page = lines.filter { $0.page == 0 && $0.text.filter(\.isLetter).count > 2 }
+    guard let largest = page.map(\.size).max(), largest > 1.15 * bodySize(lines),
+        let first = page.firstIndex(where: { $0.size > 0.96 * largest })
+    else { return nil }
+    let title = page[first...].prefix { $0.size > 0.96 * largest }
+        .map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+    return (5...200).contains(title.count) ? title : nil
 }
 
 private func commonSize(_ string: NSAttributedString, _ range: NSRange) -> CGFloat {

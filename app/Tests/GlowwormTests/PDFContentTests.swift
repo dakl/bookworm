@@ -107,3 +107,29 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
     document.page(at: 0)?.rotation = 90
     #expect(pdfContent(document).sentences.map(\.text) == ["This slide is on its side."])
 }
+
+@Test func theTitleIsTheLargestTypeOnTheFirstPage() {
+    func line(_ text: String, _ size: CGFloat, page: Int = 0) -> PDFLine {
+        PDFLine(text: text, location: 0, page: page, top: 0, inMargin: false, size: size)
+    }
+    let body = Array(repeating: line("Some text that is set in the size of the body.", 10), count: 9)
+    let paper = [line("Journal of Lamps", 9), line("How a Desk Lamp", 17.2), line("Helps You Read", 17), line("A. Author", 12)]
+    #expect(printedTitle(paper + body + [line("A later page", 30, page: 1)]) == "How a Desk Lamp Helps You Read")
+    #expect(printedTitle(body) == nil)
+}
+
+@Test func aStoredTitleThatIsAFileNameIsNotUsed() {
+    #expect(storedTitle("A Good Title") == "A Good Title")
+    for bad in [nil, "", "untitled", "paper-v2", "Microsoft Word - final paper.docx", "my notes.tex"] {
+        #expect(storedTitle(bad) == nil)
+    }
+}
+
+/// The real papers are not in the repo: `PAPERS=<folder> swift test` prints their titles.
+@Test func titlesOfRealPapers() throws {
+    guard let folder = ProcessInfo.processInfo.environment["PAPERS"] else { return }
+    for file in try FileManager.default.contentsOfDirectory(at: URL(filePath: folder), includingPropertiesForKeys: nil)
+    where file.pathExtension == "pdf" {
+        print("TITLE", file.lastPathComponent, PDFDocument(url: file).map { pdfContent($0).title ?? "none" } ?? "unreadable")
+    }
+}

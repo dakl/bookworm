@@ -7,6 +7,9 @@ struct SavedDocument: Codable, Equatable, Identifiable {
     var source: URL  // a file, or the web address it came from
     var position: Int  // document offset to read on from
     var opened: Date
+    // Added later, so an older library has neither.
+    var fraction: Double?  // how much has been read
+    var seconds: Double?  // how long all of it takes at normal speed
 }
 
 /// Where each document was left. Web pages and web PDFs are kept as copies; local PDFs are not.
@@ -37,8 +40,10 @@ final class Library {
     /// Records that the document was opened, and returns the place to read on from.
     func open(_ content: Data, title: String, source: URL) -> SavedDocument {
         let id = Self.id(of: content)
-        let position = documents.first { $0.id == id }?.position ?? 0
-        let document = SavedDocument(id: id, title: title, source: source, position: position, opened: .now)
+        let known = documents.first { $0.id == id }
+        let document = SavedDocument(
+            id: id, title: title, source: source, position: known?.position ?? 0, opened: .now,
+            fraction: known?.fraction, seconds: known?.seconds)
         documents.removeAll { $0.id == id }
         documents.insert(document, at: 0)
         if !source.isFileURL { try? content.write(to: copy(id)) }
@@ -48,9 +53,14 @@ final class Library {
         return document
     }
 
-    func move(_ id: String, to position: Int) {
-        guard let place = documents.firstIndex(where: { $0.id == id }), documents[place].position != position else { return }
-        documents[place].position = position
+    func move(_ id: String, to position: Int, fraction: Double, seconds: Double) {
+        guard let place = documents.firstIndex(where: { $0.id == id }) else { return }
+        var document = documents[place]
+        document.position = position
+        document.fraction = fraction
+        document.seconds = seconds
+        guard document != documents[place] else { return }
+        documents[place] = document
         save()
     }
 

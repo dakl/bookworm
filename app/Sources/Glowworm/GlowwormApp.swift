@@ -14,7 +14,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published var title = "Glowworm"
     @Published var address = ""
     @Published var voices: [String] = []
-    @Published private(set) var addressRequests = 0  // counts up to put the caret in the address field
+    @Published var isChoosingAddress = false
     @Published var isFetching = false
     @Published var notice: String?
     @Published private(set) var recent: [SavedDocument] = []
@@ -32,7 +32,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     private var hotKey: HotKey?
     private var fetching: Task<Void, Never>?
     private let library = Library.standard
-    private var openDocument: String?  // its id in the library; nil for text that is not kept
+    @Published private(set) var openDocument: String?  // its id in the library; nil for text that is not kept
     private var saving: AnyCancellable?
 
     override init() {
@@ -53,7 +53,8 @@ final class GlowwormModel: NSObject, ObservableObject {
     }
 
     func savePlace() {
-        if let openDocument { library.move(openDocument, to: narrator.place) }
+        guard let openDocument else { return }
+        library.move(openDocument, to: narrator.place, fraction: narrator.fraction, seconds: narrator.duration)
     }
 
     /// Text without a source, such as a selection, is not kept: it can be private.
@@ -66,10 +67,11 @@ final class GlowwormModel: NSObject, ObservableObject {
 
     private func leaveDocument() {
         savePlace()
+        recent = library.documents  // the sidebar shows where it was left
         openDocument = nil
         isFinding = false
         findText = ""
-        NSApp.mainWindow?.makeFirstResponder(nil)  // out of the address field, so Space plays
+        NSApp.mainWindow?.makeFirstResponder(nil)  // so Space plays
     }
 
     /// At launch, unless a file was opened already.
@@ -78,6 +80,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     }
 
     func reopen(_ document: SavedDocument) {
+        if document.id == openDocument { return }
         if document.source.isFileURL { return open(document.source) }
         fetching?.cancel()
         do {
@@ -125,7 +128,7 @@ final class GlowwormModel: NSObject, ObservableObject {
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             do {
-                try await show(pdf: Data(contentsOf: file), title: file.lastPathComponent, source: file)
+                try await show(pdf: Data(contentsOf: file), title: file.deletingPathExtension().lastPathComponent, source: file)
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -143,7 +146,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         pageStarts = []
         text = ""
         pdf = document
-        self.title = title
+        self.title = recent.first { $0.source == source }?.title ?? title
         // A second copy of the document, because the one on screen belongs to the main thread.
         let content = await Task.detached { PDFDocument(data: data).map(pdfContent) }.value
         try Task.checkCancellation()
@@ -152,7 +155,8 @@ final class GlowwormModel: NSObject, ObservableObject {
         }
         isFetching = false
         pageStarts = content.pageStarts
-        let kept = keep(data, title: title, source: source)
+        self.title = content.title ?? title
+        let kept = keep(data, title: self.title, source: source)
         narrator.load(content.sentences, at: kept?.position ?? 0)
         openDocument = kept?.id
         warnAboutLanguage(of: content.sentences.prefix(40).map(\.text).joined(separator: " "))
@@ -217,7 +221,7 @@ final class GlowwormModel: NSObject, ObservableObject {
 
     func openAddress() {
         showWindow()
-        addressRequests += 1
+        isChoosingAddress = true
     }
 
     func readClipboard() {
@@ -272,7 +276,7 @@ struct GlowwormApp: App {
         Window("Glowworm", id: "glowworm") {
             GlowwormView(model: delegate.model, narrator: delegate.model.narrator)
         }
-        .defaultSize(width: 760, height: 720)
+        .defaultSize(width: 1040, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open PDF…") { delegate.model.isChoosingFile = true }
@@ -286,6 +290,7 @@ struct GlowwormApp: App {
                     .keyboardShortcut("v", modifiers: [.command, .shift])
             }
             CommandGroup(after: .textEditing) { FindMenu(model: delegate.model) }
+            SidebarCommands()
             CommandGroup(before: .toolbar) {
                 Button("Reset Zoom") { delegate.model.page?.zoom(0) }.keyboardShortcut("0")
                 Button("Zoom In") { delegate.model.page?.zoom(1) }.keyboardShortcut("+")
@@ -341,59 +346,25 @@ struct GlowwormView: View {
     @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
     @StateObject private var commandKey = CommandKey()
-    @FocusState private var isAddressFocused: Bool
+    @State private var anchors = HintAnchors()
     @Environment(\.openWindow) private var openWindow
-    @State private var width = 760.0
 
     var body: some View {
-        VStack(spacing: 0) {
-            if model.isFinding { FindBar(model: model, commandKey: commandKey) }
-            if let message = model.notice ?? narrator.problem {
-                Label(message, systemImage: "info.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.yellow.opacity(0.2))
-            }
-            if let pdf = model.pdf {
-                PDFPane(
-                    document: pdf, pageStarts: model.pageStarts, sentence: narrator.currentSentence,
-                    word: narrator.currentWord, onShow: { model.page = $0 },
-                    onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
-            } else if model.text.isEmpty {
-                ContentUnavailableView(
-                    "Nothing to read yet", systemImage: "text.viewfinder",
-                    description: Text("Select text in any app and press ⌃⌥R, enter a web address at the top, or drop a PDF here."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                TextPane(
-                    text: model.text, sentence: narrator.currentSentence?.range, word: narrator.currentWord,
-                    onShow: { model.page = $0 }, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
-            }
-            Divider()
-            PlaybackBar(model: model, narrator: narrator, commandKey: commandKey).padding(12).zIndex(1)
+        NavigationSplitView {
+            Sidebar(model: model, narrator: narrator)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 340)
+        } detail: {
+            detail
+                .frame(minWidth: 460, minHeight: 360)
+                .background(Desk.top.swiftUI)
+                .navigationTitle(model.title)
+                .toolbar { toolbar }
+                .toolbarBackground(Desk.header.swiftUI, for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                TextField("Web address, or text to read", text: $model.address)
-                    .textFieldStyle(.roundedBorder)
-                    // Measured, because a toolbar hides a flexible field that does not fit at full width.
-                    .frame(width: min(420, max(120, width - 400)))
-                    .focused($isAddressFocused)
-                    .onSubmit(readAddress)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                if model.isFetching {
-                    ProgressView().controlSize(.small).help("Opening the document")
-                } else {
-                    Button("Read", action: readAddress).disabled(model.address.isEmpty)
-                }
-            }
-        }
-        .overlay(alignment: .top) { otherShortcuts }
-        .onChange(of: model.addressRequests) { isAddressFocused = true }
-        .navigationTitle(model.title)
-        .frame(minWidth: 480, minHeight: 360)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay { ToolbarHints(anchors: anchors, commandKey: commandKey) }
+        .tint(Desk.lamp.swiftUI)
+        .preferredColorScheme(.dark)
         .fileImporter(isPresented: $model.isChoosingFile, allowedContentTypes: [.pdf]) { result in
             if case .success(let file) = result { model.open(file) }
         }
@@ -406,24 +377,88 @@ struct GlowwormView: View {
         .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
     }
 
-    /// The commands that have no control in the window.
-    @ViewBuilder private var otherShortcuts: some View {
-        if commandKey.isDown {
-            HStack(spacing: 6) {
-                ShortcutPill(name: "Open", keys: "⌘O")
-                ShortcutPill(name: "Address", keys: "⌘L")
-                ShortcutPill(name: "Clipboard", keys: "⇧⌘V")
-                ShortcutPill(name: "Find", keys: "⌘F")
-                ShortcutPill(name: "Zoom", keys: "⌘+ ⌘−")
+    private var detail: some View {
+        VStack(spacing: 0) {
+            if model.isFinding { FindBar(model: model, commandKey: commandKey) }
+            if let message = model.notice ?? narrator.problem {
+                Label(message, systemImage: "info.circle")
+                    .foregroundStyle(Desk.text.swiftUI)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Desk.lamp.swiftUI.opacity(0.16))
             }
-            .padding(.top, model.isFinding ? 74 : 8)
-            .allowsHitTesting(false)
-            .transition(.opacity)
+            page.overlay(alignment: .bottom) {
+                if model.pdf != nil || !model.text.isEmpty {
+                    PlaybackBar(model: model, narrator: narrator, commandKey: commandKey)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 20)
+                }
+            }
         }
     }
 
-    private func readAddress() {
-        if !model.address.isEmpty { model.read(model.address) }
+    @ViewBuilder private var page: some View {
+        if let pdf = model.pdf {
+            PDFPane(
+                document: pdf, pageStarts: model.pageStarts, sentence: narrator.currentSentence,
+                word: narrator.currentWord, onShow: { model.page = $0 },
+                onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
+        } else if model.text.isEmpty {
+            ContentUnavailableView(
+                "Nothing to read yet", systemImage: "text.viewfinder",
+                description: Text("Select text in any app and press ⌃⌥R, open a web address with ⌘L, or drop a PDF here."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            TextPane(
+                text: model.text, sentence: narrator.currentSentence?.range, word: narrator.currentWord,
+                onShow: { model.page = $0 }, onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if model.isFetching {
+                ProgressView().controlSize(.small).help("Opening the document").padding(.horizontal, 6)
+            }
+            tool("Open PDF", "folder", "⌘O") { model.isChoosingFile = true }
+            tool("Open web address", "link", "⌘L") { model.openAddress() }
+                .popover(isPresented: $model.isChoosingAddress, arrowEdge: .bottom) { AddressField(model: model) }
+            tool("Read clipboard", "doc.on.clipboard", "⇧⌘V") { model.readClipboard() }
+            tool("Find", "magnifyingglass", "⌘F") { model.isFinding = true }
+                .disabled(model.text.isEmpty && model.pageStarts.isEmpty)
+        }
+    }
+
+    private func tool(_ name: String, _ image: String, _ keys: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: image).foregroundStyle(Desk.secondary.swiftUI) }
+            .help("\(name) (\(keys))")
+            .accessibilityLabel(name)
+            .background(HintAnchor(keys: keys, anchors: anchors))
+    }
+}
+
+struct AddressField: View {
+    @ObservedObject var model: GlowwormModel
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack {
+            TextField("Web address, or text to read", text: $model.address)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 320)
+                .focused($isFocused)
+                .onSubmit(read)
+            Button("Read", action: read).disabled(model.address.isEmpty)
+        }
+        .padding(14)
+        .background(Desk.bar.swiftUI.scaleEffect(1.5))  // the arrow as well
+        .onAppear { isFocused = true }
+    }
+
+    private func read() {
+        guard !model.address.isEmpty else { return }
+        model.isChoosingAddress = false
+        model.read(model.address)
     }
 }
 
@@ -475,34 +510,98 @@ struct PlaybackBar: View {
     @ObservedObject var narrator: Narrator
     @ObservedObject var commandKey: CommandKey
     @State private var dragged: Double?  // where a drag of the progress bar has come to
+    @State private var isOverProgress = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            if !isEmpty { progress }
-            controls
+        HStack(spacing: 6) {
+            skip(-1, "backward.fill", "Previous sentence", "⌘←")
+            playButton
+            skip(1, "forward.fill", "Next sentence", "⌘→")
+            progress.frame(minWidth: 130, maxWidth: 300).padding(.horizontal, 8)
+            speedMenu
+            voiceMenu
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background {
+            RoundedRectangle(cornerRadius: 24)
+                .fill(Desk.bar.swiftUI)
+                .strokeBorder(Desk.edge.swiftUI)
+                .shadow(color: Color(.sRGB, red: 0.02, green: 0.04, blue: 0.08, opacity: 0.45), radius: 15, y: 10)
         }
         .disabled(isEmpty)
     }
 
     private var isEmpty: Bool { narrator.sentenceList.isEmpty }
 
+    private func skip(_ step: Int, _ image: String, _ name: String, _ keys: String) -> some View {
+        Button { narrator.skip(step) } label: { Image(systemName: image).frame(width: 34, height: 30) }
+            .buttonStyle(DeskButtonStyle())
+            .help("\(name) (\(keys))")
+            .accessibilityLabel(name)
+            .shortcutHint(keys, commandKey, distance: 38)  // above the bar
+    }
+
+    private var playButton: some View {
+        Button { narrator.toggle() } label: {
+            ZStack {
+                Circle().fill(Desk.lamp.swiftUI.opacity(isEmpty ? 0.35 : 1))
+                if narrator.isWaiting {
+                    ProgressView().controlSize(.small).environment(\.colorScheme, .light)
+                } else {
+                    Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Desk.ink.swiftUI)
+                }
+            }
+            .frame(width: 42, height: 42)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(narrator.isPlaying ? "Pause (Space)" : "Play (Space)")
+        .accessibilityLabel(narrator.isPlaying ? "Pause" : "Play")
+        .shortcutHint("Space", commandKey, distance: 32)
+    }
+
     private var progress: some View {
         let fraction = dragged ?? narrator.fraction
-        return HStack(spacing: 12) {
-            Text(place(fraction))
-            Slider(value: Binding(get: { fraction }, set: { dragged = $0 })) { isDragging in
-                guard !isDragging, let target = dragged else { return }
-                dragged = nil
-                narrator.seek(to: target)
+        return VStack(spacing: 2) {
+            HStack {
+                Text(place(fraction))
+                Spacer(minLength: 8)
+                Text(left(fraction))
             }
-            .controlSize(.small)
-            .accessibilityLabel("Place in the document")
-            .accessibilityValue("\(place(fraction)), \(left(fraction))")
-            Text(left(fraction))
+            .font(.system(size: 11.5))
+            .foregroundStyle(Desk.secondary.swiftUI)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            GeometryReader { space in
+                Bar(fraction: fraction)
+                    .overlay(alignment: .leading) {
+                        Circle().fill(Desk.lamp.swiftUI).frame(width: 12, height: 12)
+                            .offset(x: space.size.width * fraction - 6)
+                            .opacity(isOverProgress || dragged != nil ? 1 : 0)
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.rect)
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { dragged = min(max($0.location.x / space.size.width, 0), 1) }
+                            .onEnded { _ in
+                                if let dragged { narrator.seek(to: dragged) }
+                                dragged = nil
+                            })
+                    .onHover { isOverProgress = $0 }
+            }
+            .frame(height: 14)  // easier to hit than the line
         }
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .monospacedDigit()
+        .accessibilityElement()
+        .accessibilityLabel("Place in the document")
+        .accessibilityValue("\(place(fraction)), \(left(fraction))")
+        .accessibilityAdjustableAction { direction in
+            narrator.seek(to: min(max(fraction + (direction == .increment ? 0.05 : -0.05), 0), 1))
+        }
     }
 
     private func place(_ fraction: Double) -> String {
@@ -513,43 +612,58 @@ struct PlaybackBar: View {
     }
 
     private func left(_ fraction: Double) -> String {
-        fraction >= 1 ? "Finished" : timeLeft((1 - fraction) * narrator.duration / narrator.rate)
+        isEmpty ? "Preparing…" : progressLabel(fraction, narrator.duration / narrator.rate)
     }
 
-    private var controls: some View {
-        HStack(spacing: 16) {
-            Button { narrator.skip(-1) } label: { Image(systemName: "backward.fill") }
-                .help("Previous sentence (⌘←)")
-                .accessibilityLabel("Previous sentence")
-                .shortcutHint("⌘←", commandKey)
-            Button { narrator.toggle() } label: {
-                Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill").frame(width: 18)
-            }
-            .help(narrator.isPlaying ? "Pause (Space)" : "Play (Space)")
-            .accessibilityLabel(narrator.isPlaying ? "Pause" : "Play")
-            .shortcutHint("Space", commandKey)
-            Button { narrator.skip(1) } label: { Image(systemName: "forward.fill") }
-                .help("Next sentence (⌘→)")
-                .accessibilityLabel("Next sentence")
-                .shortcutHint("⌘→", commandKey)
-            if narrator.isWaiting { ProgressView().controlSize(.small) }
-            Spacer()
+    private var speedMenu: some View {
+        Menu {
             Picker("Speed", selection: $narrator.rate) {
                 ForEach(Narrator.rates, id: \.self) { Text("\($0.formatted())×").tag($0) }
             }
-            .fixedSize()
-            .shortcutHint("⌥⌘↑ ⌥⌘↓", commandKey)
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: { menuLabel("\(narrator.rate.formatted())×") }
+        .modifier(DeskMenu(name: "Speed", value: "\(narrator.rate.formatted())×"))
+        .shortcutHint("⌥⌘↑ ⌥⌘↓", commandKey, distance: 38)
+    }
+
+    private var voiceMenu: some View {
+        Menu {
             Picker("Voice", selection: $narrator.voice) {
                 ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
                     Text(voiceName($0)).tag($0)
                 }
             }
-            .fixedSize()
-        }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: { menuLabel(String(voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)) }
+        .modifier(DeskMenu(name: "Voice", value: voiceName(narrator.voice)))
+    }
+
+    private func menuLabel(_ text: String) -> some View {
+        Text(text).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+            .padding(.horizontal, 8).frame(height: 30)
     }
 
     /// "bm_george" is British, male: "George (UK)".
     private func voiceName(_ id: String) -> String {
         id.dropFirst(3).capitalized + (id.hasPrefix("b") ? " (UK)" : " (US)")
+    }
+}
+
+/// A menu that shows only its value.
+private struct DeskMenu: ViewModifier {
+    let name: String
+    let value: String
+
+    func body(content: Content) -> some View {
+        content
+            .menuStyle(.button)
+            .buttonStyle(DeskButtonStyle())
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(name)
+            .accessibilityLabel(name)
+            .accessibilityValue(value)
     }
 }

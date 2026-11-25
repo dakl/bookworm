@@ -13,8 +13,10 @@ struct PDFPane: NSViewRepresentable {
 
     func makeNSView(context: Context) -> ReadingPDFView {
         let view = ReadingPDFView()
-        view.autoScales = true
         view.displayMode = .singlePageContinuous
+        view.backgroundColor = Desk.top
+        // The desk shows on all sides of the page.
+        view.pageBreakMargins = NSEdgeInsets(top: 22, left: 36, bottom: 22, right: 36)
         onShow(view)
         return view
     }
@@ -22,7 +24,8 @@ struct PDFPane: NSViewRepresentable {
     func updateNSView(_ view: ReadingPDFView, context: Context) {
         if view.document !== document {
             view.document = document
-            view.autoScales = true  // a zoom of the last document turns this off
+            view.isFitted = true
+            view.setUp()
             view.showPlace()
         }
         view.pageStarts = pageStarts
@@ -40,6 +43,39 @@ final class ReadingPDFView: PDFView, ReadingPage {
     private var lastWord: NSRange?
     private var sentenceSelections: [PDFSelection] = []
     private var wordSelections: [PDFSelection] = []
+    var isFitted = true  // until the reader zooms
+    private let glow = [WordGlow(), WordGlow()]  // a word can be broken over two lines
+    private static let largestFit = 1.5  // a page across a wide screen is too large to read
+
+    /// The last page must scroll clear of the player, and the glow lies on the pages.
+    func setUp() {
+        if let scroll = documentView?.enclosingScrollView {
+            scroll.automaticallyAdjustsContentInsets = false
+            scroll.contentInsets.bottom = Desk.playerHeight
+            scroll.scrollerInsets.bottom = -Desk.playerHeight
+        }
+        for view in glow { documentView?.addSubview(view) }
+        fit()
+    }
+
+    private func fit() {
+        guard isFitted, !frame.isEmpty else { return }
+        scaleFactor = min(scaleFactorForSizeToFit, Self.largestFit)
+    }
+
+    override func layout() {
+        super.layout()
+        placeGlow()
+    }
+
+    /// The word is drawn here and not as a highlighted selection, for round corners and the glow.
+    private func placeGlow() {
+        let lines = wordSelections.flatMap { $0.selectionsByLine() }.compactMap(rect)
+        for (index, view) in glow.enumerated() {
+            view.isHidden = index >= lines.count
+            if index < lines.count { view.frame = lines[index].insetBy(dx: -2, dy: -1) }
+        }
+    }
 
     /// The place being read, or the top. Waits until the new pages are laid out.
     func showPlace() {
@@ -53,6 +89,7 @@ final class ReadingPDFView: PDFView, ReadingPage {
     override func setFrameSize(_ size: NSSize) {
         let isFirst = frame.isEmpty
         super.setFrameSize(size)
+        fit()
         if isFirst || pageStarts.isEmpty { showPlace() }
     }
 
@@ -60,12 +97,13 @@ final class ReadingPDFView: PDFView, ReadingPage {
         guard sentence != lastSentence || word != lastWord else { return }
         let follows = sentence != lastSentence || wordSelections.contains(where: isVisible)
         if sentence != lastSentence {
-            sentenceSelections = selections(sentence?.pieces ?? [], .controlAccentColor.withAlphaComponent(0.18))
+            sentenceSelections = selections(sentence?.pieces ?? [], Desk.lamp.withAlphaComponent(0.28))
         }
-        wordSelections = selections(word.map { [$0] } ?? [], .systemYellow)
+        wordSelections = selections(word.map { [$0] } ?? [], Desk.lamp)
         lastSentence = sentence
         lastWord = word
-        highlightedSelections = sentenceSelections + wordSelections
+        highlightedSelections = sentenceSelections
+        placeGlow()
         // Follow the reading unless the reader has scrolled away within this sentence.
         if follows, let first = wordSelections.first ?? sentenceSelections.first, !isVisible(first) { reveal(first) }
     }
@@ -93,7 +131,10 @@ final class ReadingPDFView: PDFView, ReadingPage {
 
     private func isVisible(_ selection: PDFSelection) -> Bool {
         guard let rect = rect(selection), let view = documentView else { return false }
-        return view.visibleRect.contains(rect)
+        var clear = bounds
+        clear.size.height -= Desk.playerHeight
+        if !isFlipped { clear.origin.y += Desk.playerHeight }
+        return convert(clear, to: view).contains(rect)
     }
 
     private func reveal(_ selection: PDFSelection) {
@@ -124,8 +165,11 @@ final class ReadingPDFView: PDFView, ReadingPage {
         switch step {
         case 1: zoomIn(nil)
         case -1: zoomOut(nil)
-        default: autoScales = true
+        default: break
         }
+        isFitted = step == 0
+        fit()
+        placeGlow()
         showPlace()
     }
 
@@ -169,4 +213,26 @@ final class ReadingPDFView: PDFView, ReadingPage {
         guard let index = document?.index(for: page), index < pageStarts.count else { return }
         (plays ? onPlay : onCursor)(pageStarts[index] + character)
     }
+}
+
+/// The word being read, lit like paper under a lamp. Multiplied, so the print stays black.
+private final class WordGlow: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerUsesCoreImageFilters = true
+        compositingFilter = CIFilter(name: "CIMultiplyBlendMode")
+        isHidden = true
+        layer?.backgroundColor = Desk.lamp.cgColor
+        layer?.cornerRadius = 3
+        layer?.shadowColor = NSColor(hex: 0xFFC800).cgColor
+        layer?.shadowOpacity = 0.75
+        layer?.shadowRadius = 5
+        layer?.shadowOffset = .zero
+        clipsToBounds = false
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
 }

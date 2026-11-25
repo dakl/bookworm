@@ -31,6 +31,11 @@ struct Progress {
     }
 }
 
+/// `seconds` is how long the whole document takes.
+func progressLabel(_ fraction: Double, _ seconds: Double) -> String {
+    fraction >= 1 ? "Finished" : timeLeft((1 - fraction) * seconds)
+}
+
 func timeLeft(_ seconds: Double) -> String {
     let minutes = Int((seconds / 60).rounded())
     if minutes < 1 { return "Under 1 min left" }
