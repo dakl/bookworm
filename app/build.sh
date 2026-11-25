@@ -24,4 +24,5 @@ fi
 # A real identity keeps the Accessibility grant across rebuilds; an ad-hoc one loses it each time.
 identity="$(security find-identity -v -p codesigning | awk 'NR == 1 && $1 == "1)" { print $2 }')"
 codesign --force --sign "${identity:--}" "$app"
+codesign --verify --strict "$app"
 echo "built $PWD/$app"

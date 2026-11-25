@@ -22,7 +22,7 @@ uv export --quiet --project "$engine" --frozen --no-header > "$requirements"
 uv pip install --quiet --python "$python" --link-mode copy --no-deps -r "$requirements"
 rm -f "$requirements"
 cd "$target/.venv"
-find bin -type f ! -name 'python*' -delete  # scripts that name this Mac's folders
+find bin ! -type d ! -name 'python*' -delete  # scripts that name this Mac's folders
 rm -rf include share lib/python3.12/test lib/python3.12/idlelib lib/python3.12/tkinter lib/python3.12/ensurepip
 
 # All bytecode now: Python writing it later would break the app's signature.
