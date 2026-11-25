@@ -343,7 +343,13 @@ struct GlowwormApp: App {
                     .keyboardShortcut("v", modifiers: [.command, .shift])
             }
             CommandGroup(after: .textEditing) { FindMenu(model: delegate.model) }
-            SidebarCommands()
+            // SidebarCommands puts this on ⌃⌘S; ⌘B is what other apps use.
+            CommandGroup(before: .sidebar) {
+                Button("Toggle Sidebar") {
+                    NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+                }
+                .keyboardShortcut("b")
+            }
             CommandGroup(before: .toolbar) {
                 Button("Reset Zoom") { delegate.model.page?.zoom(0) }.keyboardShortcut("0")
                 Button("Zoom In") { delegate.model.page?.zoom(1) }.keyboardShortcut("+")

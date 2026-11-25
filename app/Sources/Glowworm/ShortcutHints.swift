@@ -98,7 +98,7 @@ struct ToolbarHints: View {
         ZStack(alignment: .topLeading) {
             if commandKey.isDown {
                 HStack(spacing: 6) {
-                    ShortcutPill(name: "Library", keys: "⌃⌘S")
+                    ShortcutPill(name: "Library", keys: "⌘B")
                     ShortcutPill(name: "Zoom", keys: "⌘+ ⌘−")
                 }
                 .padding(.leading, 12)
