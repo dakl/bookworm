@@ -116,7 +116,7 @@ class Rewriter:
     def __init__(self) -> None:
         # MLX wants every call from the thread that loaded the model.
         self.thread = ThreadPoolExecutor(1)
-        self.loading = self.thread.submit(self._load)
+        self.loading = None  # the model takes 1 GB, so it waits for the first request that wants it
 
     def _load(self) -> None:
         import mlx.core as mx
@@ -167,10 +167,16 @@ class Rewriter:
         return reply.split("<|")[0].strip()
 
     def rewrite(self, sentence: str) -> list[Piece]:
+        if self.loading is None:
+            self.loading = self.thread.submit(self._load)
         if not any(changeable(written_words(sentence))):
-            return guarded(sentence, sentence)
+            return as_written(sentence)
         self.loading.result()
         return guarded(sentence, self.thread.submit(self._generate, sentence).result())
+
+
+def as_written(sentence: str) -> list[Piece]:
+    return guarded(sentence, sentence)
 
 
 def written_words(sentence: str) -> list[re.Match]:

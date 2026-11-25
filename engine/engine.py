@@ -2,7 +2,8 @@
 
 Reads one request per line on stdin, writes one reply per line on stdout:
 
-    {"id": 1, "cmd": "speak", "text": "...", "voice": "peter_yearsley"}
+    {"id": 1, "cmd": "speak", "text": "...", "voice": "peter_yearsley",
+     "spell_out": true}
         -> {"id": 1, "audio": "<base64 pcm16 mono 24 kHz>", "words": [[start, end, t0, t1], ...]}
     {"id": 2, "cmd": "fetch", "url": "https://..."}
         -> {"id": 2, "title": "...", "text": "..."}
@@ -10,8 +11,8 @@ Reads one request per line on stdin, writes one reply per line on stdout:
 `start` and `end` are UTF-16 offsets into `text`, so the Swift side can use
 them as an NSRange. `t0` and `t1` are seconds into the audio.
 
-The text is first written out in words (see rewrite.py), so "7.4 V" is one
-range with four spoken words. Pocket TTS does not report word times, but one of
+With `spell_out`, the text is first written out in words (see rewrite.py), so
+"7.4 V" is one range with four spoken words. Pocket TTS does not report word times, but one of
 its attention heads follows the text as it speaks; `Listener` reads that head.
 """
 
@@ -50,9 +51,12 @@ class Speaker:
         self.listener = Listener(self.model)
         self.voices: dict[str, dict] = {}
 
-    def speak(self, text: str, voice: str) -> tuple[np.ndarray, list[list[float]]]:
+    def speak(
+        self, text: str, voice: str, spell_out: bool
+    ) -> tuple[np.ndarray, list[list[float]]]:
         """Audio for `text`, and [start, end, t0, t1] for each written word."""
-        spoken, sources = spoken_words(self.rewriter.rewrite(text))
+        pieces = self.rewriter.rewrite(text) if spell_out else rewrite.as_written(text)
+        spoken, sources = spoken_words(pieces)
         if not sources:
             return np.zeros(0, np.float32), []
         if voice not in self.voices:
@@ -236,7 +240,7 @@ def main() -> None:
     reply({"id": 0, "voices": VOICES})
 
     def speak(request: dict) -> dict:
-        samples, words = speaker.speak(request["text"], request["voice"])
+        samples, words = speaker.speak(request["text"], request["voice"], request["spell_out"])
         pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
         return {"audio": base64.b64encode(pcm).decode(), "words": words}
 

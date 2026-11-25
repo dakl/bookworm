@@ -77,22 +77,31 @@ class SpeakerTest(unittest.TestCase):
 
     def test_each_word_maps_back_to_its_own_text(self):
         for text, expected in SAMPLES.items():
-            _, words = self.speaker.speak(text, VOICE)
+            _, words = self.speaker.speak(text, VOICE, True)
             self.assertEqual(in_text(text, words), expected)
 
     def test_markdown_link_keeps_the_words_after_it(self):
         text = "See [the docs](https://x.com) at home."
-        _, words = self.speaker.speak(text, VOICE)
+        _, words = self.speaker.speak(text, VOICE, True)
         self.assertEqual(in_text(text, words)[-1], "home")
 
     def test_times_rise_and_stay_inside_the_audio(self):
         # Long enough to need several chunks.
         text = "The river rose quickly, and nobody in the village had expected it, " * 12
-        audio, words = self.speaker.speak(text, VOICE)
+        audio, words = self.speaker.speak(text, VOICE, True)
         times = [t for word in words for t in word[2:]]
         self.assertEqual(times, sorted(times))
         self.assertLessEqual(times[-1], len(audio) / engine.SAMPLE_RATE + 1e-6)
         self.assertEqual(len(words), 12 * 12)
+
+    def test_spelling_out_is_an_option(self):
+        speaker, text = self.speaker, "Set it to 7.4 V first."
+        rewriter, speaker.rewriter = speaker.rewriter, None  # fails if it is asked
+        try:
+            _, words = speaker.speak(text, VOICE, False)
+        finally:
+            speaker.rewriter = rewriter
+        self.assertEqual(in_text(text, words), ["Set", "it", "to", "7.4", "V", "first"])
 
     def test_plain_text_is_not_sent_to_the_model(self):
         rewriter = self.speaker.rewriter
@@ -103,12 +112,12 @@ class SpeakerTest(unittest.TestCase):
             rewriter._generate = generate
 
     def test_one_huge_token_does_not_fail(self):
-        audio, _ = self.speaker.speak("x" * 300, VOICE)
+        audio, _ = self.speaker.speak("x" * 300, VOICE, True)
         self.assertGreater(len(audio), 0)
 
     def test_nothing_to_say(self):
         for text in ("", " ", "🎉", "…"):
-            self.assertEqual(self.speaker.speak(text, VOICE)[1], [])
+            self.assertEqual(self.speaker.speak(text, VOICE, True)[1], [])
 
 
 if __name__ == "__main__":

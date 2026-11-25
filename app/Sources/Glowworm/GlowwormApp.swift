@@ -304,6 +304,8 @@ struct GlowwormApp: App {
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 Button("Slower") { delegate.model.narrator.changeRate(-1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Divider()
+                SpellOutToggle(narrator: delegate.model.narrator)
             }
         }
     }
@@ -320,6 +322,12 @@ struct RecentMenu: View {
         }
         .disabled(model.recent.isEmpty)
     }
+}
+
+struct SpellOutToggle: View {
+    @ObservedObject var narrator: Narrator
+
+    var body: some View { Toggle("Spell Out Numbers and Symbols", isOn: $narrator.spellsOut) }
 }
 
 struct FindMenu: View {

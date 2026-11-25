@@ -22,7 +22,14 @@ final class Narrator: ObservableObject {
     @Published var voice: String = UserDefaults.standard.string(forKey: "pocketVoice") ?? "peter_yearsley" {
         didSet {
             UserDefaults.standard.set(voice, forKey: "pocketVoice")
-            if voice != oldValue { restartWithNewVoice() }
+            if voice != oldValue { restartWithNewSound() }
+        }
+    }
+    /// "7.4 V" is sent through a small language model first, and read as "seven point four volts".
+    @Published var spellsOut = UserDefaults.standard.object(forKey: "spellsOut") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(spellsOut, forKey: "spellsOut")
+            if spellsOut != oldValue { restartWithNewSound() }
         }
     }
 
@@ -179,7 +186,7 @@ final class Narrator: ObservableObject {
         if plays { resume() } else { currentSentence = sentenceList[index] }
     }
 
-    private func restartWithNewVoice() {
+    private func restartWithNewSound() {
         guard !sentenceList.isEmpty else { return }
         let wasPlaying = isPlaying
         let sentence = readingSentence
@@ -298,7 +305,7 @@ final class Narrator: ObservableObject {
 
     private func clip(for sentence: Sentence) async -> Clip? {
         do {
-            let reply = try await speech.speak(sentence.text, voice: voice)
+            let reply = try await speech.speak(sentence.text, voice: voice, spellsOut: spellsOut)
             let data = Data(base64Encoded: reply.audio ?? "") ?? Data()
             let samples = data.withUnsafeBytes { raw in raw.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
             let words = (reply.words ?? []).map { row in

@@ -53,8 +53,8 @@ final class SpeechEngine {
         do { try process.run() } catch { fail("The speech engine did not start: \(error.localizedDescription)") }
     }
 
-    func speak(_ text: String, voice: String) async throws -> Reply {
-        try await send(["cmd": "speak", "text": text, "voice": voice])
+    func speak(_ text: String, voice: String, spellsOut: Bool) async throws -> Reply {
+        try await send(["cmd": "speak", "text": text, "voice": voice, "spell_out": spellsOut])
     }
 
     func fetch(_ url: URL) async throws -> Reply {
