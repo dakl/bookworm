@@ -5,12 +5,12 @@ on:
     branches: [main]
   pull_request:
 
-# Reports only. A number that moves the wrong way is explained in the PR, never
-# gated: tools/metrics.py says why.
 concurrency:
   group: metrics-${{ github.ref }}
   cancel-in-progress: true
 
+# Reports only. A number that moves the wrong way is explained in the PR, never
+# gated: tools/metrics.py says why.
 permissions:
   contents: read
   pull-requests: write
