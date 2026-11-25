@@ -9,7 +9,7 @@ struct Progress {
     init(_ sentences: [Sentence] = []) {
         for sentence in sentences {
             starts.append(total)
-            total += sentence.text.utf16.count
+            total += sentence.speech.utf16.count
         }
     }
 
@@ -20,7 +20,9 @@ struct Progress {
         var spoken = starts[index]
         if let character, sentences[index].range.contains(character) {
             let offsets = sentences[index].offsets
-            spoken += offsets.map { $0.firstIndex { $0 >= character } ?? 0 } ?? character - sentences[index].range.location
+            let place = offsets.map { $0.firstIndex { $0 >= character } ?? 0 } ?? character - sentences[index].range.location
+            let written = max(sentences[index].text.utf16.count, 1)
+            spoken += place * sentences[index].speech.utf16.count / written
         }
         return Double(spoken) / Double(total)
     }

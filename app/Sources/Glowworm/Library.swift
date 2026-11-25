@@ -47,7 +47,10 @@ final class Library {
         documents.removeAll { $0.id == id }
         documents.insert(document, at: 0)
         if !source.isFileURL { try? content.write(to: copy(id)) }
-        for old in documents.dropFirst(Self.limit) { try? FileManager.default.removeItem(at: copy(old.id)) }
+        for old in documents.dropFirst(Self.limit) {
+            try? FileManager.default.removeItem(at: copy(old.id))
+            try? FileManager.default.removeItem(at: scriptFile(old.id))
+        }
         documents = Array(documents.prefix(Self.limit))
         save()
         return document
@@ -68,6 +71,20 @@ final class Library {
         try Data(contentsOf: document.source.isFileURL ? document.source : copy(document.id))
     }
 
+    func script(of id: String) -> Script? {
+        (try? Data(contentsOf: scriptFile(id))).flatMap { try? JSONDecoder().decode(Script.self, from: $0) }
+    }
+
+    func save(_ script: Script?, of id: String) {
+        guard documents.contains(where: { $0.id == id }) else { return }
+        if let script {
+            try? JSONEncoder().encode(script).write(to: scriptFile(id), options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: scriptFile(id))
+        }
+    }
+
+    private func scriptFile(_ id: String) -> URL { folder.appending(path: id + ".script.json") }
     private var index: URL { folder.appending(path: "library.json") }
     private func copy(_ id: String) -> URL { folder.appending(path: id) }
 

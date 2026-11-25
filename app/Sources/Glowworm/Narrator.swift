@@ -113,6 +113,23 @@ final class Narrator: ObservableObject {
         currentSentence = sentenceList[nextSentence]
     }
 
+    /// Takes over what to say from here on. What is already made and waiting is said first.
+    func use(_ sentences: [Sentence]) {
+        guard sentences.map(\.text) == sentenceList.map(\.text), sentences != sentenceList else { return }
+        let made = Set(queue.map(\.sentence))
+        for index in sentences.indices where sentences[index].spoken != sentenceList[index].spoken && !made.contains(index) {
+            clips[index] = nil
+        }
+        generation += 1
+        requesting = nil
+        if let currentSentence, let index = sentenceList.firstIndex(of: currentSentence) {
+            self.currentSentence = sentences[index]
+        }
+        sentenceList = sentences
+        progress = Progress(sentences)
+        if isPlaying { pump() }
+    }
+
     func play() {
         guard !sentenceList.isEmpty, !isPlaying else { return }
         if let cursor { return play(from: cursor) }
@@ -148,7 +165,9 @@ final class Narrator: ObservableObject {
 
     func skip(_ count: Int) {
         guard !sentenceList.isEmpty else { return }
-        let target = min(max(readingSentence + count, 0), sentenceList.count - 1)
+        var target = readingSentence + count
+        while sentenceList.indices.contains(target), sentenceList[target].speech.isEmpty { target += count.signum() }
+        target = min(max(target, 0), sentenceList.count - 1)
         jump(toSentence: target, character: nil)
     }
 
@@ -281,17 +300,22 @@ final class Narrator: ObservableObject {
     // MARK: Supply
 
     private func pump() {
-        while queue.count < 2, nextSentence < sentenceList.count, let clip = clips[nextSentence] {
-            schedule(clip, sentence: nextSentence)
+        while queue.count < 2, nextSentence < sentenceList.count {
+            if !sentenceList[nextSentence].speech.isEmpty {
+                guard let clip = clips[nextSentence] else { break }
+                schedule(clip, sentence: nextSentence)
+            }
             nextSentence += 1
             startCharacter = nil
         }
         // Keep the clips around the reading point only; a long article is a lot of samples.
         let reading = readingSentence
-        clips = clips.filter { $0.key >= reading - 2 && $0.key <= reading + 6 }
+        let coming = (reading..<max(reading, sentenceList.count)).lazy
+            .filter { [sentenceList] in !sentenceList[$0].speech.isEmpty }.prefix(7)
+        clips = clips.filter { $0.key >= reading - 2 && $0.key <= coming.last ?? reading }
         // One request at a time, so that after a jump at most one stale sentence is in the way.
         guard requesting == nil,
-            let wanted = (reading..<min(reading + 4, sentenceList.count)).first(where: { clips[$0] == nil })
+            let wanted = coming.prefix(4).first(where: { clips[$0] == nil })
         else { return }
         let sentence = sentenceList[wanted]
         let generation = generation
@@ -301,7 +325,7 @@ final class Narrator: ObservableObject {
             requesting = nil
             if let clip {
                 clips[wanted] = clip
-                pace.characters += Double(sentence.text.utf16.count)
+                pace.characters += Double(sentence.speech.utf16.count)
                 pace.seconds += Double(clip.samples.count) / Self.sampleRate
                 if isPlaying { pump() }
             } else {
@@ -312,12 +336,12 @@ final class Narrator: ObservableObject {
 
     private func clip(for sentence: Sentence) async -> Clip? {
         do {
-            let reply = try await speech.speak(sentence.text, model: model, voice: voice, spellsOut: spellsOut)
+            let reply = try await speech.speak(sentence.speech, model: model, voice: voice, spellsOut: spellsOut)
             let data = Data(base64Encoded: reply.audio ?? "") ?? Data()
             let samples = data.withUnsafeBytes { raw in raw.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
             let words = (reply.words ?? []).map { row in
                 Word(
-                    range: sentence.documentRange(NSRange(location: Int(row[0]), length: Int(row[1] - row[0]))),
+                    range: sentence.heardRange(NSRange(location: Int(row[0]), length: Int(row[1] - row[0]))),
                     start: row[2], end: row[3])
             }
             return Clip(samples: samples, words: words)

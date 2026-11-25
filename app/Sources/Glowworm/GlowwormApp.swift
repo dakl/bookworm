@@ -37,6 +37,9 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published private(set) var openDocument: String?  // its id in the library; nil for text that is not kept
     private var saving: AnyCancellable?
     private var loading: AnyCancellable?
+    let maker = ScriptMaker()
+    @Published private(set) var script: Script?
+    @Published var isShowingScript = false
 
     override init() {
         narrator = Narrator(speech: speech)
@@ -70,6 +73,27 @@ final class GlowwormModel: NSObject, ObservableObject {
         }
     }
 
+    /// Starts with what is read now, and goes on when another document is opened.
+    func prepareScript() {
+        guard let id = openDocument else { return }
+        maker.start(id, narrator.sentenceList) { [weak self] script in
+            guard let self else { return }
+            library.save(script, of: id)
+            if openDocument == id { use(script) }
+        }
+    }
+
+    func removeScript() {
+        guard let openDocument else { return }
+        library.save(nil, of: openDocument)
+        use(nil)
+    }
+
+    private func use(_ script: Script?) {
+        self.script = script
+        narrator.use((script ?? Script()).applied(to: narrator.sentenceList))
+    }
+
     func savePlace() {
         guard let openDocument else { return }
         library.move(openDocument, to: narrator.place, fraction: narrator.fraction, seconds: narrator.duration)
@@ -86,6 +110,8 @@ final class GlowwormModel: NSObject, ObservableObject {
     private func leaveDocument() {
         savePlace()
         recent = library.documents  // the sidebar shows where it was left
+        script = nil
+        maker.forgetProblem()
         openDocument = nil
         isFinding = false
         findText = ""
@@ -175,8 +201,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         pageStarts = content.pageStarts
         self.title = content.title ?? title
         let kept = keep(data, title: self.title, source: source)
-        narrator.load(content.sentences, at: kept?.position ?? 0)
-        openDocument = kept?.id
+        load(content.sentences, kept)
         warnAboutLanguage(of: content.sentences.prefix(40).map(\.text).joined(separator: " "))
     }
 
@@ -192,9 +217,14 @@ final class GlowwormModel: NSObject, ObservableObject {
         warnAboutLanguage(of: text)
         let sentences = sentences(in: text)
         let kept = sentences.isEmpty ? nil : keep(Data(text.utf8), title: title, source: source)
-        narrator.load(sentences, at: kept?.position ?? 0)
-        openDocument = kept?.id
+        load(sentences, kept)
         if plays { narrator.play() }
+    }
+
+    private func load(_ sentences: [Sentence], _ kept: SavedDocument?) {
+        script = kept.flatMap { library.script(of: $0.id) }
+        narrator.load(script?.applied(to: sentences) ?? sentences, at: kept?.position ?? 0)
+        openDocument = kept?.id
     }
 
     private func warnAboutLanguage(of text: String) {
@@ -271,7 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func applicationWillTerminate(_ notification: Notification) { model.savePlace() }
+    func applicationWillTerminate(_ notification: Notification) {
+        model.savePlace()
+        model.maker.stop()
+    }
 
     /// Space in the main window, except in a text field or on a focused control.
     private static func isSpaceToPlay(_ event: NSEvent) -> Bool {
@@ -331,7 +364,14 @@ struct GlowwormApp: App {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             }
         }
-        Settings { SettingsView(model: delegate.model, narrator: delegate.model.narrator) }
+        Settings {
+            TabView {
+                SettingsView(model: delegate.model, narrator: delegate.model.narrator)
+                    .tabItem { Label("General", systemImage: "gearshape") }
+                ScriptSettings().tabItem { Label("Claude", systemImage: "sparkles") }
+            }
+            .tint(Desk.accent.swiftUI)
+        }
     }
 }
 
@@ -437,6 +477,15 @@ struct GlowwormView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             if model.isFetching {
                 ProgressView().controlSize(.small).help("Opening the document").padding(.horizontal, 6)
+            }
+            Button { model.isShowingScript = true } label: {
+                Image(systemName: "sparkles").foregroundStyle((model.script == nil ? Desk.secondary : Desk.accent).swiftUI)
+            }
+            .help("Prepare with Claude")
+            .accessibilityLabel("Prepare with Claude")
+            .disabled(model.openDocument == nil)
+            .popover(isPresented: $model.isShowingScript, arrowEdge: .bottom) {
+                ScriptPopover(model: model, maker: model.maker)
             }
             tool("Open PDF", "folder", "⌘O") { model.isChoosingFile = true }
             tool("Open web address", "link", "⌘L") { model.openAddress() }

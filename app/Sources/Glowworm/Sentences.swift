@@ -7,6 +7,14 @@ struct Sentence: Equatable {
     /// Document offset of each UTF-16 unit of `text`, when the spoken text skips parts of the
     /// document (a PDF's line-end hyphens and page headers). Nil when it is a plain slice.
     var offsets: [Int]?
+    /// What to say in place of `text`, from a script.
+    var spoken: Spoken?
+
+    /// What the voice says: empty when a script leaves the sentence out.
+    var speech: String { spoken?.text ?? text }
+
+    /// The document range that a range of `speech` stands for.
+    func heardRange(_ local: NSRange) -> NSRange { documentRange(spoken?.source(local) ?? local) }
 
     /// The document range of a range of `text`.
     func documentRange(_ local: NSRange) -> NSRange {
