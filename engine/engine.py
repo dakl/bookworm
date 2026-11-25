@@ -98,9 +98,7 @@ def main() -> None:
         elif request["cmd"] == "load":
             run(request, lambda request: {"voices": models.get(request["model"]).names})
         else:  # a slow site must not hold up the speech
-            threading.Thread(
-                target=run, args=(request, lambda request: fetch(request["url"])), daemon=True
-            ).start()
+            threading.Thread(target=run, args=(request, lambda request: fetch(request["url"])), daemon=True).start()
 
 
 if __name__ == "__main__":

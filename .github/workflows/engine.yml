@@ -1,0 +1,28 @@
+name: engine
+
+on:
+  push:
+    branches: [main]
+    paths: ["engine/**", "Makefile", ".github/workflows/engine.yml"]
+  pull_request:
+    paths: ["engine/**", "Makefile", ".github/workflows/engine.yml"]
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make lint-engine
+      # The voice models are about 5 GB, so the tests that need them run only
+      # on a Mac that has them.
+      - if: ${{ !cancelled() }}
+        run: make test-engine

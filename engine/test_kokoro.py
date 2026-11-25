@@ -1,5 +1,6 @@
 """uv run test_kokoro.py    (needs the Kokoro files in ~/.cache/kokoro)"""
 
+import os
 import unittest
 
 import kokoro
@@ -11,6 +12,7 @@ SAMPLES = {
 }
 
 
+@unittest.skipIf("CI" in os.environ, "needs the voice models")
 class KokoroTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

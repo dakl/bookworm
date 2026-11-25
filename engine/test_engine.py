@@ -1,12 +1,14 @@
 """uv run test_engine.py    (needs both models; the first run downloads about 5 GB)"""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 
+@unittest.skipIf("CI" in os.environ, "needs the voice models")
 class EngineTest(unittest.TestCase):
     def test_the_model_can_be_changed_and_changed_back(self):
         def speak(id, model, voice):
