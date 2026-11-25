@@ -211,7 +211,7 @@ def measure(root):
 
 
 def worse(head, base):
-    """The functions over a limit that are new there, or more complex or longer than in the base."""
+    """The functions over a limit that are new there, or further over it than in the base."""
     found = []
     for part, numbers in head.items():
         before = {}
@@ -221,10 +221,12 @@ def worse(head, base):
             old = before[fn["name"]].pop(0) if before.get(fn["name"]) else None
             if old is None:
                 found.append(f"- `{fn['name']}`: CCN {fn['ccn']}, {fn['nloc']} lines, newly over a limit")
-            elif fn["ccn"] > old["ccn"] or fn["nloc"] > old["nloc"]:
-                found.append(
-                    f"- `{fn['name']}`: CCN {old['ccn']} to {fn['ccn']}, {old['nloc']} to {fn['nloc']} lines"
-                )
+                continue
+            # Only a measure that is over its limit: a line more in a short function is not worse.
+            if fn["ccn"] > max(old["ccn"], CCN_HIGH):
+                found.append(f"- `{fn['name']}`: CCN {old['ccn']} to {fn['ccn']}")
+            if fn["nloc"] > max(old["nloc"], LONG_NLOC):
+                found.append(f"- `{fn['name']}`: {old['nloc']} to {fn['nloc']} lines")
     return ["", "**Functions this PR made worse**", "", *found] if found else []
 
 
