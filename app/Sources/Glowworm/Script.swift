@@ -89,16 +89,15 @@ private func isWordUnit(_ index: Int, of units: [UInt16]) -> Bool {
 /// Where the quote stands on its own, not inside a longer word or number.
 func place(of quote: String, in sentence: String, isTaken: (NSRange) -> Bool = { _ in false }) -> NSRange? {
     let text = sentence as NSString
-    func isWordUnit(_ index: Int) -> Bool {
-        guard index >= 0, index < text.length, let unit = Unicode.Scalar(text.character(at: index)) else { return false }
-        return CharacterSet.alphanumerics.contains(unit)
-    }
+    let units = Array(sentence.utf16)
     var rest = NSRange(location: 0, length: text.length)
     while rest.length > 0 {
         let found = text.range(of: quote, options: .literal, range: rest)
         guard found.length > 0 else { return nil }
         let end = NSMaxRange(found)
-        let isInside = isWordUnit(found.location) && isWordUnit(found.location - 1) || isWordUnit(end - 1) && isWordUnit(end)
+        let isInside =
+            isWordUnit(found.location, of: units) && isWordUnit(found.location - 1, of: units)
+            || isWordUnit(end - 1, of: units) && isWordUnit(end, of: units)
         if !isInside, !isTaken(found) { return found }
         rest = NSRange(location: found.location + 1, length: text.length - found.location - 1)
     }

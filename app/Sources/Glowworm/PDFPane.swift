@@ -190,8 +190,8 @@ final class ReadingPDFView: PDFView, ReadingPage {
 
     func find(_ range: NSRange) {
         let found = selections([range], .selectedTextBackgroundColor)
-        guard let first = found.first else { return }
-        let whole = PDFSelection(document: first.pages[0].document ?? PDFDocument())
+        guard let document, let first = found.first else { return }
+        let whole = PDFSelection(document: document)
         whole.add(found)
         currentSelection = whole
         if !isVisible(first) { reveal(first) }
@@ -206,18 +206,13 @@ final class ReadingPDFView: PDFView, ReadingPage {
         if canMark {
             if !(currentSelection?.string ?? "").isEmpty {
                 items += Marker.allCases.map { marker in
-                    let item = NSMenuItem(title: "Highlight in \(marker.name)", action: #selector(markFromMenu), keyEquivalent: "")
-                    item.target = self
-                    item.representedObject = marker.rawValue
+                    let item = menuItem("Highlight in \(marker.name)", marker.rawValue, target: self, action: #selector(markFromMenu))
                     item.image = swatch(marker.color)
                     return item
                 }
             }
             if let page = page(for: point, nearest: false), let highlight = page.highlight(at: convert(point, to: page)) {
-                let item = NSMenuItem(title: "Remove Highlight", action: #selector(unmarkFromMenu), keyEquivalent: "")
-                item.target = self
-                item.representedObject = highlight
-                items.append(item)
+                items.append(menuItem("Remove Highlight", highlight, target: self, action: #selector(unmarkFromMenu)))
             }
         }
         guard !items.isEmpty else { return menu }
@@ -286,7 +281,7 @@ private final class WordGlow: NSView {
         isHidden = true
         layer?.backgroundColor = Desk.lamp.cgColor
         layer?.cornerRadius = 3
-        layer?.shadowColor = NSColor(hex: 0xFFC800).cgColor
+        layer?.shadowColor = Desk.glow.cgColor
         layer?.shadowOpacity = 0.75
         layer?.shadowRadius = 5
         layer?.shadowOffset = .zero

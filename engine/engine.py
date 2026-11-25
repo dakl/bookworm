@@ -25,8 +25,6 @@ import traceback
 
 import numpy as np
 
-SAMPLE_RATE = 24000
-
 
 def load(model: str):
     # Imported here, because each brings its own large libraries.

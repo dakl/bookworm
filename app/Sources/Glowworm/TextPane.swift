@@ -102,13 +102,19 @@ extension ReadingPage {
     func mark(_ marker: Marker) -> Bool { false }
 }
 
+/// A menu item that carries what its action works on.
+@MainActor
+func menuItem(_ title: String, _ object: Any, target: AnyObject, action: Selector) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    item.target = target
+    item.representedObject = object
+    return item
+}
+
 /// The document offset to read from, on a Read from Here menu item.
 @MainActor
 func readFromHere(_ offset: Int, target: AnyObject, action: Selector) -> NSMenuItem {
-    let item = NSMenuItem(title: "Read from Here", action: action, keyEquivalent: "")
-    item.target = target
-    item.representedObject = offset
-    return item
+    menuItem("Read from Here", offset, target: target, action: action)
 }
 
 final class ReadingTextView: NSTextView, ReadingPage {
@@ -196,7 +202,7 @@ private final class LampLayout: NSLayoutManager {
         NSGraphicsContext.saveGraphicsState()
         if color.alphaComponent == 1, color == Desk.lamp {
             let glow = NSShadow()
-            glow.shadowColor = NSColor(hex: 0xFFC800).withAlphaComponent(0.6)
+            glow.shadowColor = Desk.glow.withAlphaComponent(0.6)
             glow.shadowBlurRadius = 10
             glow.set()
         }
