@@ -27,9 +27,10 @@ final class SpeechEngine {
     var onExit: (String) -> Void = { _ in }
 
     func start() {
-        guard let directory = Bundle.main.object(forInfoDictionaryKey: "GlowwormEngineDirectory") as? String else {
-            return fail("This build does not know where its speech engine is. Run build.sh.")
-        }
+        // A build for this Mac runs the engine from the checkout; one for a DMG has it inside.
+        let directory =
+            Bundle.main.object(forInfoDictionaryKey: "GlowwormEngineDirectory") as? String
+            ?? Bundle.main.bundlePath + "/Contents/Resources/engine"
         let output = Pipe()
         process.executableURL = URL(filePath: directory + "/.venv/bin/python")
         process.arguments = [directory + "/engine.py"]
