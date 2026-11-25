@@ -47,13 +47,10 @@ final class ReadingPDFView: PDFView, ReadingPage {
     private let glow = [WordGlow(), WordGlow()]  // a word can be broken over two lines
     private static let largestFit = 1.5  // a page across a wide screen is too large to read
 
-    /// The last page must scroll clear of the player, and the glow lies on the pages.
+    /// The glow lies on the pages. No bottom inset for the player: PDFKit's document view is not
+    /// flipped, and with one, every scroll and relayout moved the pages up by the inset.
     func setUp() {
-        if let scroll = documentView?.enclosingScrollView {
-            scroll.automaticallyAdjustsContentInsets = false
-            scroll.contentInsets.bottom = Desk.playerHeight
-            scroll.scrollerInsets.bottom = -Desk.playerHeight
-        }
+        documentView?.enclosingScrollView?.automaticallyAdjustsContentInsets = false
         for view in glow { documentView?.addSubview(view) }
         fit()
     }
