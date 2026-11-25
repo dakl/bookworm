@@ -45,8 +45,9 @@ struct SettingsView: View {
             Section("Pauses") {
                 Toggle(isOn: $narrator.pauses.isShaped) {
                     Text("Set the pauses between sentences")
-                    Text("Cuts the silence the voice leaves around each sentence and puts in the pauses below. "
-                        + "When off, each sentence keeps the voice's own silence, about half a second.")
+                    Text(
+                        "Cuts the silence the voice leaves around each sentence and puts in the pauses below. "
+                            + "When off, each sentence keeps the voice's own silence, about half a second.")
                 }
                 Group {
                     pause("After a sentence", $narrator.pauses.sentence, upTo: 1)

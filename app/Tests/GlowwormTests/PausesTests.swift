@@ -33,7 +33,8 @@ import Testing
 
 @Test func speechIsFoundBetweenTheSilences() {
     let rate = 1000.0
-    let samples = [Float](repeating: 0.001, count: 300) + [Float](repeating: 0.5, count: 400)
+    let samples =
+        [Float](repeating: 0.001, count: 300) + [Float](repeating: 0.5, count: 400)
         + [Float](repeating: 0, count: 300)
     #expect(Pauses.speech(in: samples, sampleRate: rate) == 280..<750)
     let silent = [Float](repeating: 0, count: 10)

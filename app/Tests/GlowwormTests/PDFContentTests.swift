@@ -31,9 +31,10 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
     ]
     let source = rows.map(\.0).joined(separator: "\n") as NSString
     let found = pdfSentences(page(0, rows, from: 0))
-    #expect(found.map { $0.text.trimmingCharacters(in: .whitespaces) } == [
-        "1 Introduction", "This is an important topic.", "It also matters.",
-    ])
+    #expect(
+        found.map { $0.text.trimmingCharacters(in: .whitespaces) } == [
+            "1 Introduction", "This is an important topic.", "It also matters.",
+        ])
     let word = (found[1].text as NSString).range(of: "important")
     #expect(source.substring(with: found[1].documentRange(word)) == "impor-\ntant")
     #expect(found[1].pieces.count == 1)
@@ -54,29 +55,33 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
 }
 
 @Test func aFigureInsideASentenceIsReadAfterIt() {
-    let found = said(sized([
-        ("Body text comes first here.", 700, 10), ("Then visual tasks have also", 688, 10),
-        ("iter. (1e4)", 560, 6.5), ("Figure 1. A caption.", 540, 9),
-        ("greatly benefited from depth.", 500, 10), ("The end.", 488, 10),
-    ]))
-    #expect(found == [
-        "Body text comes first here.", "Then visual tasks have also greatly benefited from depth.",
-        "Figure 1. A caption.", "The end.",
-    ])
+    let found = said(
+        sized([
+            ("Body text comes first here.", 700, 10), ("Then visual tasks have also", 688, 10),
+            ("iter. (1e4)", 560, 6.5), ("Figure 1. A caption.", 540, 9),
+            ("greatly benefited from depth.", 500, 10), ("The end.", 488, 10),
+        ]))
+    #expect(
+        found == [
+            "Body text comes first here.", "Then visual tasks have also greatly benefited from depth.",
+            "Figure 1. A caption.", "The end.",
+        ])
 }
 
 @Test func aSuperscriptOnItsOwnLineStaysInTheSentence() {
-    let found = said(sized([
-        ("We scale the dot products by one", 700, 10), ("over √d", 696, 7), ("and go on.", 688, 10), ("More body.", 676, 10),
-    ]))
+    let found = said(
+        sized([
+            ("We scale the dot products by one", 700, 10), ("over √d", 696, 7), ("and go on.", 688, 10), ("More body.", 676, 10),
+        ]))
     #expect(found == ["We scale the dot products by one over √d and go on.", "More body."])
 }
 
 @Test func aLineEndHyphenStaysOnlyWhenItBelongsToTheWord() {
-    let found = said(sized([
-        ("a fine-tuned model and a fine-", 700, 10), ("tuned layer with high-", 688, 10), ("level impor-", 676, 10),
-        ("tant 152-", 664, 10), ("layer nets.", 652, 10),
-    ]))
+    let found = said(
+        sized([
+            ("a fine-tuned model and a fine-", 700, 10), ("tuned layer with high-", 688, 10), ("level impor-", 676, 10),
+            ("tant 152-", 664, 10), ("layer nets.", 652, 10),
+        ]))
     #expect(found == ["a fine-tuned model and a fine-tuned layer with high-level important 152-layer nets."])
 }
 
@@ -86,7 +91,8 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
 
 @Test func aRowOfNumbersIsNotRead() {
     let rows: [(String, CGFloat, CGFloat)] = [
-        ("Both of", 684, 10), ("them are", 672, 10), ("all shown", 660, 10), ("in the table.", 648, 10), ("VGG-16 73.2 76.4 70.4 73.8 12 14 16 18", 600, 10),
+        ("Both of", 684, 10), ("them are", 672, 10), ("all shown", 660, 10), ("in the table.", 648, 10),
+        ("VGG-16 73.2 76.4 70.4 73.8 12 14 16 18", 600, 10),
         ("It is used in text [16, 17, 18, 19, 20], vocoders [21, 22, 23, 24] and more.", 540, 10),
     ]
     #expect(said(sized(rows)) == ["Both of them are all shown in the table.", rows[5].0])
@@ -100,7 +106,8 @@ private func page(_ number: Int, _ rows: [(String, CGFloat)], from start: Int) -
     context.rotate(by: .pi / 2)
     context.textPosition = CGPoint(x: 100, y: -200)
     let font = NSFont.systemFont(ofSize: 14)
-    CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "This slide is on its side.", attributes: [.font: font])), context)
+    CTLineDraw(
+        CTLineCreateWithAttributedString(NSAttributedString(string: "This slide is on its side.", attributes: [.font: font])), context)
     context.endPDFPage()
     context.closePDF()
     let document = try #require(PDFDocument(data: data as Data))

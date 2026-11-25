@@ -6,9 +6,10 @@ import Testing
 @Test func sentenceRangesPointAtTheirOwnText() {
     let text = "A heading\n\nFirst “one” 🎉 here. Second one?\n—\nLast"
     let found = sentences(in: text)
-    #expect(found.map { $0.text.trimmingCharacters(in: .whitespaces) } == [
-        "A heading", "First “one” 🎉 here.", "Second one?", "Last",
-    ])
+    #expect(
+        found.map { $0.text.trimmingCharacters(in: .whitespaces) } == [
+            "A heading", "First “one” 🎉 here.", "Second one?", "Last",
+        ])
     for sentence in found { #expect((text as NSString).substring(with: sentence.range) == sentence.text) }
 }
 

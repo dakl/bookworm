@@ -564,8 +564,9 @@ struct GlowwormView: View {
         } else if model.text.isEmpty {
             ContentUnavailableView(
                 "Nothing to read yet", systemImage: "text.viewfinder",
-                description: Text("Select text in any app and press ⌃⌥R, open a web address with ⌘L, or drop a PDF here."))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                description: Text("Select text in any app and press ⌃⌥R, open a web address with ⌘L, or drop a PDF here.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TextPane(
                 text: model.text, sentence: narrator.currentSentence?.range, word: narrator.currentWord,
@@ -576,18 +577,26 @@ struct GlowwormView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             ForEach(Marker.allCases) { marker in
-                Button { model.mark(marker) } label: { MarkerDot(marker: marker, isLatest: marker == model.marker) }
-                    .help(model.canMark
+                Button {
+                    model.mark(marker)
+                } label: {
+                    MarkerDot(marker: marker, isLatest: marker == model.marker)
+                }
+                .help(
+                    model.canMark
                         ? "Highlight the selection in \(marker.name.lowercased()) (⌘\(String(marker.key))\(marker == model.marker ? " or ⇧⌘Z" : ""))"
-                        : "Only a PDF on this Mac can keep highlights")
-                    .accessibilityLabel("Highlight in \(marker.name)")
-                    .background(HintAnchor(keys: "⌘\(marker.key)", anchors: anchors))
-                    .disabled(!model.canMark)
+                        : "Only a PDF on this Mac can keep highlights"
+                )
+                .accessibilityLabel("Highlight in \(marker.name)")
+                .background(HintAnchor(keys: "⌘\(marker.key)", anchors: anchors))
+                .disabled(!model.canMark)
             }
             if model.isFetching {
                 ProgressView().controlSize(.small).help("Opening the document").padding(.horizontal, 6)
             }
-            Button { model.isShowingScript = true } label: {
+            Button {
+                model.isShowingScript = true
+            } label: {
                 Image(systemName: "sparkles").foregroundStyle((model.script == nil ? Desk.secondary : Desk.accent).swiftUI)
             }
             .help("Prepare with Claude")
@@ -667,12 +676,20 @@ struct FindBar: View {
                 .onExitCommand(perform: close)
             Text(count).foregroundStyle(.secondary).monospacedDigit()
             Group {
-                Button { model.findNext(-1) } label: { Image(systemName: "chevron.left") }
-                    .help("Previous match").accessibilityLabel("Previous match")
-                    .shortcutHint("⇧⌘G", commandKey, below: true)
-                Button { model.findNext(1) } label: { Image(systemName: "chevron.right") }
-                    .help("Next match").accessibilityLabel("Next match")
-                    .shortcutHint("⌘G", commandKey, below: true)
+                Button {
+                    model.findNext(-1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .help("Previous match").accessibilityLabel("Previous match")
+                .shortcutHint("⇧⌘G", commandKey, below: true)
+                Button {
+                    model.findNext(1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .help("Next match").accessibilityLabel("Next match")
+                .shortcutHint("⌘G", commandKey, below: true)
             }
             .disabled(model.found.isEmpty)
             Button("Done", action: close)
@@ -726,15 +743,21 @@ struct PlaybackBar: View {
     private var isEmpty: Bool { narrator.sentenceList.isEmpty }
 
     private func skip(_ step: Int, _ image: String, _ name: String, _ keys: String) -> some View {
-        Button { narrator.skip(step) } label: { Image(systemName: image).frame(width: 34, height: 30) }
-            .buttonStyle(DeskButtonStyle())
-            .help("\(name) (\(keys))")
-            .accessibilityLabel(name)
-            .shortcutHint(keys, commandKey, distance: 38)  // above the bar
+        Button {
+            narrator.skip(step)
+        } label: {
+            Image(systemName: image).frame(width: 34, height: 30)
+        }
+        .buttonStyle(DeskButtonStyle())
+        .help("\(name) (\(keys))")
+        .accessibilityLabel(name)
+        .shortcutHint(keys, commandKey, distance: 38)  // above the bar
     }
 
     private var playButton: some View {
-        Button { narrator.toggle() } label: {
+        Button {
+            narrator.toggle()
+        } label: {
             ZStack {
                 Circle().fill(Desk.lamp.swiftUI.opacity(isEmpty ? 0.35 : 1))
                 Image(systemName: narrator.isWaiting ? "ellipsis" : narrator.isPlaying ? "pause.fill" : "play.fill")
@@ -779,7 +802,8 @@ struct PlaybackBar: View {
                             .onEnded { _ in
                                 if let dragged { narrator.seek(to: dragged) }
                                 dragged = nil
-                            })
+                            }
+                    )
                     .onHover { isOverProgress = $0 }
             }
             .frame(height: 14)  // easier to hit than the line
@@ -810,7 +834,9 @@ struct PlaybackBar: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } label: { menuLabel("\(narrator.rate.formatted())×") }
+        } label: {
+            menuLabel("\(narrator.rate.formatted())×")
+        }
         .modifier(DeskMenu(name: "Speed", value: "\(narrator.rate.formatted())×"))
         .shortcutHint("⌥⌘↑ ⌥⌘↓", commandKey, distance: 38)
     }
@@ -824,7 +850,9 @@ struct PlaybackBar: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } label: { menuLabel(String(narrator.model.voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)) }
+        } label: {
+            menuLabel(String(narrator.model.voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces))
+        }
         .modifier(DeskMenu(name: "Voice", value: narrator.model.voiceName(narrator.voice)))
     }
 

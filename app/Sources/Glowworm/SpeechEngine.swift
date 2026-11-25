@@ -99,7 +99,7 @@ final class SpeechEngine {
     private func fail(_ message: String) {
         let error = EngineError(message)
         failure = error
-        waiting.values.forEach { $0.resume(throwing: error) }
+        for request in waiting.values { request.resume(throwing: error) }
         waiting = [:]
         onExit(message)
     }

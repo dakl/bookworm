@@ -53,7 +53,7 @@ private func twoLinePDF() throws -> PDFDocument {
     let beside = page.highlight(at: NSPoint(x: word.maxX + 150, y: word.midY))
     #expect(beside == nil)
     page.removeAnnotation(highlight)
-    #expect(!page.annotations.contains{ $0.isHighlight })
+    #expect(!page.annotations.contains { $0.isHighlight })
 }
 
 @MainActor @Test func onlyASelectionOnAFileCanBeMarked() throws {
@@ -74,7 +74,8 @@ private func twoLinePDF() throws -> PDFDocument {
 @Test func aSavedFileKeepsItsPlaceAndScript() throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let before = Data("%PDF one".utf8), after = Data("%PDF one, highlighted".utf8)
+    let before = Data("%PDF one".utf8)
+    let after = Data("%PDF one, highlighted".utf8)
     let file = URL(filePath: "/tmp/paper.pdf")
     let library = Library(folder: folder)
     _ = library.open(Data("%PDF other".utf8), title: "B", source: file.deletingLastPathComponent().appending(path: "b.pdf"))

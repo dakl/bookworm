@@ -31,6 +31,7 @@ private func contrast(_ one: NSColor, _ other: NSColor) -> Double {
 
 /// The system's labels and fills are see-through.
 private func blend(_ color: NSColor, over desk: NSColor) -> NSColor {
-    let color = color.usingColorSpace(.sRGB)!, alpha = color.alphaComponent
+    let color = color.usingColorSpace(.sRGB)!
+    let alpha = color.alphaComponent
     return desk.usingColorSpace(.sRGB)!.blended(withFraction: alpha, of: color.withAlphaComponent(1))!
 }
