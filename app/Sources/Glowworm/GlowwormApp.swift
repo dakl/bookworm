@@ -40,6 +40,9 @@ final class GlowwormModel: NSObject, ObservableObject {
     let maker = ScriptMaker()
     @Published private(set) var script: Script?
     @Published var isShowingScript = false
+    @Published private(set) var file: URL?  // the PDF on this Mac that is shown, which Save writes to
+    @Published var marker = Marker.latest { didSet { Marker.latest = marker } }
+    @Published private(set) var hasUnsavedHighlights = false
 
     override init() {
         narrator = Narrator(speech: speech)
@@ -107,7 +110,57 @@ final class GlowwormModel: NSObject, ObservableObject {
         return document
     }
 
+    // MARK: Highlights
+
+    /// A PDF from the web has no file of its own to keep highlights in.
+    var canMark: Bool { pdf != nil && file != nil }
+
+    /// Highlights the selection, in the colour chosen last when none is given.
+    func mark(_ marker: Marker? = nil) {
+        if let marker { self.marker = marker }
+        if page?.mark(self.marker) == false, marker == nil { NSSound.beep() }
+    }
+
+    /// The page added a highlight in `marker`'s colour, or removed one.
+    func marked(_ marker: Marker?) {
+        if let marker { self.marker = marker }
+        hasUnsavedHighlights = true
+    }
+
+    /// Writes the PDF with its highlights over the file it was opened from.
+    func save() {
+        guard let pdf, let file else { return }
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        do {
+            let content = try overwrite(file, with: pdf)
+            hasUnsavedHighlights = false
+            // The library knows a document by its content, which has changed.
+            if let openDocument {
+                let id = Library.id(of: content)
+                library.rename(openDocument, to: id)
+                self.openDocument = id
+                recent = library.documents
+            }
+        } catch {
+            notice = "The highlights were not saved: \(error.localizedDescription)"
+        }
+    }
+
+    /// Before the document goes away. There is no Cancel: the next document is already on its way.
+    func askToSaveHighlights() {
+        guard hasUnsavedHighlights else { return }
+        let alert = NSAlert()
+        alert.messageText = "Save the highlights in “\(title)”?"
+        alert.informativeText = "They are written into the PDF itself."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don’t Save")
+        if alert.runModal() == .alertFirstButtonReturn { save() }
+        hasUnsavedHighlights = false
+    }
+
     private func leaveDocument() {
+        askToSaveHighlights()
         savePlace()
         recent = library.documents  // the sidebar shows where it was left
         script = nil
@@ -189,6 +242,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         narrator.problem = nil
         pageStarts = []
         text = ""
+        file = source.isFileURL ? source : nil
         pdf = document
         self.title = recent.first { $0.source == source }?.title ?? title
         // A second copy of the document, because the one on screen belongs to the main thread.
@@ -208,6 +262,7 @@ final class GlowwormModel: NSObject, ObservableObject {
     private func show(_ string: String, title: String, source: URL? = nil, plays: Bool = true) {
         leaveDocument()
         isFetching = false
+        file = nil
         pdf = nil
         pageStarts = []
         // One line ending, so the offsets Glowworm, the text view and the engine use all agree.
@@ -301,6 +356,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.askToSaveHighlights()
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model.savePlace()
         model.maker.stop()
@@ -337,6 +397,14 @@ struct GlowwormApp: App {
                 Button("Open Web Address…") { delegate.model.openAddress() }
                     .keyboardShortcut("l")
                 RecentMenu(model: delegate.model)
+            }
+            CommandGroup(replacing: .saveItem) { SaveMenu(model: delegate.model) }
+            // A document is never edited, so ⇧⌘Z is free for Highlight. Undo stays for the text fields.
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }.keyboardShortcut("z")
+                Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                Divider()
+                HighlightMenu(model: delegate.model)
             }
             CommandGroup(after: .pasteboard) {
                 Button("Read Clipboard") { delegate.model.readClipboard() }
@@ -394,6 +462,30 @@ struct RecentMenu: View {
     }
 }
 
+struct SaveMenu: View {
+    @ObservedObject var model: GlowwormModel
+
+    var body: some View {
+        Button("Save") { model.save() }.keyboardShortcut("s").disabled(!model.hasUnsavedHighlights)
+    }
+}
+
+struct HighlightMenu: View {
+    @ObservedObject var model: GlowwormModel
+
+    var body: some View {
+        Group {
+            Button("Highlight") { model.mark() }  // in the colour chosen last
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            ForEach(Marker.allCases) { marker in
+                Button("Highlight in \(marker.name)") { model.mark(marker) }
+                    .keyboardShortcut(KeyEquivalent(marker.key))
+            }
+        }
+        .disabled(!model.canMark)
+    }
+}
+
 struct FindMenu: View {
     @ObservedObject var model: GlowwormModel
 
@@ -438,6 +530,7 @@ struct GlowwormView: View {
             return true
         }
         .onOpenURL { model.open($0) }
+        .onChange(of: model.hasUnsavedHighlights) { NSApp.keyWindow?.isDocumentEdited = model.hasUnsavedHighlights }
         .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
     }
 
@@ -466,7 +559,8 @@ struct GlowwormView: View {
             PDFPane(
                 document: pdf, pageStarts: model.pageStarts, sentence: narrator.currentSentence,
                 word: narrator.currentWord, onShow: { model.page = $0 },
-                onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) })
+                onCursor: { narrator.moveCursor(to: $0) }, onPlay: { narrator.play(from: $0) },
+                canMark: model.canMark, onMark: { model.marked($0) })
         } else if model.text.isEmpty {
             ContentUnavailableView(
                 "Nothing to read yet", systemImage: "text.viewfinder",
@@ -481,6 +575,15 @@ struct GlowwormView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            ForEach(Marker.allCases) { marker in
+                Button { model.mark(marker) } label: { MarkerDot(marker: marker, isLatest: marker == model.marker) }
+                    .help(model.canMark
+                        ? "Highlight the selection in \(marker.name.lowercased()) (⌘\(marker.key)\(marker == model.marker ? " or ⇧⌘Z" : ""))"
+                        : "Only a PDF on this Mac can keep highlights")
+                    .accessibilityLabel("Highlight in \(marker.name)")
+                    .background(HintAnchor(keys: "⌘\(marker.key)", anchors: anchors))
+                    .disabled(!model.canMark)
+            }
             if model.isFetching {
                 ProgressView().controlSize(.small).help("Opening the document").padding(.horizontal, 6)
             }
@@ -507,6 +610,22 @@ struct GlowwormView: View {
             .help("\(name) (\(keys))")
             .accessibilityLabel(name)
             .background(HintAnchor(keys: keys, anchors: anchors))
+    }
+}
+
+/// A marker colour in the toolbar. The one ⇧⌘Z uses has a ring.
+struct MarkerDot: View {
+    let marker: Marker
+    let isLatest: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Circle()
+            .fill(marker.color.swiftUI)
+            .frame(width: 14, height: 14)
+            .padding(3)
+            .overlay { if isLatest { Circle().strokeBorder(Desk.secondary.swiftUI, lineWidth: 1.5) } }
+            .opacity(isEnabled ? 1 : 0.35)
     }
 }
 

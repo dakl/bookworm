@@ -10,6 +10,8 @@ struct PDFPane: NSViewRepresentable {
     let onShow: (ReadingPage) -> Void
     let onCursor: (Int) -> Void
     let onPlay: (Int) -> Void
+    let canMark: Bool  // only a PDF on this Mac can keep its highlights
+    let onMark: (Marker?) -> Void  // a highlight was added in that colour, or removed
 
     func makeNSView(context: Context) -> ReadingPDFView {
         let view = ReadingPDFView()
@@ -31,6 +33,8 @@ struct PDFPane: NSViewRepresentable {
         view.pageStarts = pageStarts
         view.onCursor = onCursor
         view.onPlay = onPlay
+        view.canMark = canMark
+        view.onMark = onMark
         view.highlight(sentence, word: word)
     }
 }
@@ -39,6 +43,8 @@ final class ReadingPDFView: PDFView, ReadingPage {
     var pageStarts: [Int] = []
     var onCursor: (Int) -> Void = { _ in }
     var onPlay: (Int) -> Void = { _ in }
+    var canMark = false
+    var onMark: (Marker?) -> Void = { _ in }
     private var lastSentence: Sentence?
     private var lastWord: NSRange?
     private var sentenceSelections: [PDFSelection] = []
@@ -193,15 +199,61 @@ final class ReadingPDFView: PDFView, ReadingPage {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
-        guard let offset = offset(at: convert(event.locationInWindow, from: nil)) else { return menu }
-        menu.insertItem(readFromHere(offset, target: self, action: #selector(playFromMenu)), at: 0)
-        menu.insertItem(.separator(), at: 1)
+        let point = convert(event.locationInWindow, from: nil)
+        let menu = super.menu(for: event) ?? NSMenu()  // selects the word under the pointer, if none was
+        var items: [NSMenuItem] = []
+        if let offset = offset(at: point) { items.append(readFromHere(offset, target: self, action: #selector(playFromMenu))) }
+        if canMark {
+            if !(currentSelection?.string ?? "").isEmpty {
+                items += Marker.allCases.map { marker in
+                    let item = NSMenuItem(title: "Highlight in \(marker.name)", action: #selector(markFromMenu), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = marker.rawValue
+                    item.image = swatch(marker.color)
+                    return item
+                }
+            }
+            if let page = page(for: point, nearest: false), let highlight = page.highlight(at: convert(point, to: page)) {
+                let item = NSMenuItem(title: "Remove Highlight", action: #selector(unmarkFromMenu), keyEquivalent: "")
+                item.target = self
+                item.representedObject = highlight
+                items.append(item)
+            }
+        }
+        guard !items.isEmpty else { return menu }
+        for (index, item) in (items + [.separator()]).enumerated() { menu.insertItem(item, at: index) }
         return menu
     }
 
     @objc private func playFromMenu(_ item: NSMenuItem) {
         if let offset = item.representedObject as? Int { onPlay(offset) }
+    }
+
+    @objc private func markFromMenu(_ item: NSMenuItem) {
+        if let marker = (item.representedObject as? String).flatMap(Marker.init) { _ = mark(marker) }
+    }
+
+    @objc private func unmarkFromMenu(_ item: NSMenuItem) {
+        guard let highlight = item.representedObject as? PDFAnnotation, let page = highlight.page else { return }
+        page.removeAnnotation(highlight)
+        onMark(nil)
+    }
+
+    /// Highlights the selection. False when nothing is selected.
+    func mark(_ marker: Marker) -> Bool {
+        guard canMark, let selection = currentSelection, !(selection.string ?? "").isEmpty else { return false }
+        for (page, annotation) in selection.highlights(marker) { page.addAnnotation(annotation) }
+        currentSelection = nil  // the selection would hide the colour
+        onMark(marker)
+        return true
+    }
+
+    private func swatch(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
     }
 
     /// The start of the selection under `point`, or the word there.

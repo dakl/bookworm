@@ -56,6 +56,20 @@ final class Library {
         return document
     }
 
+    /// Glowworm changed the file itself, so its place and script follow it to the new content.
+    func rename(_ id: String, to new: String) {
+        guard id != new, let place = documents.firstIndex(where: { $0.id == id }) else { return }
+        let old = documents[place]
+        let renamed = SavedDocument(
+            id: new, title: old.title, source: old.source, position: old.position, opened: old.opened,
+            fraction: old.fraction, seconds: old.seconds)
+        documents.removeAll { $0.id == id || $0.id == new }
+        documents.insert(renamed, at: min(place, documents.count))
+        try? FileManager.default.removeItem(at: scriptFile(new))
+        try? FileManager.default.moveItem(at: scriptFile(id), to: scriptFile(new))
+        save()
+    }
+
     func move(_ id: String, to position: Int, fraction: Double, seconds: Double) {
         guard let place = documents.firstIndex(where: { $0.id == id }) else { return }
         var document = documents[place]

@@ -93,6 +93,13 @@ protocol ReadingPage: AnyObject {
     func zoom(_ step: Int)
     /// Selects `range` and brings it into view.
     func find(_ range: NSRange)
+    /// Highlights the selection in `marker`'s colour. False when there is nothing to highlight.
+    func mark(_ marker: Marker) -> Bool
+}
+
+extension ReadingPage {
+    /// Only a PDF can keep highlights: other text has no file to save them in.
+    func mark(_ marker: Marker) -> Bool { false }
 }
 
 /// The document offset to read from, on a Read from Here menu item.
