@@ -43,6 +43,7 @@ enum Desk {
     static let shadow = NSColor(light: .black.withAlphaComponent(0.2), dark: .black.withAlphaComponent(0.45))
     static let lamp = NSColor(hex: 0xFFD60A)  // always under dark print
     static let ink = NSColor.black  // on the lamp colour
+    static let glow = NSColor(hex: 0xFFC800)  // around the word being read
 
     /// What the player bar covers at the bottom of the page.
     static let playerHeight = 100.0

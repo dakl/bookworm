@@ -35,12 +35,8 @@ struct SettingsView: View {
                 } else if let problem = model.voiceProblem {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
-                Picker("Voice", selection: $narrator.voice) {
-                    ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
-                        Text(narrator.model.voiceName($0)).tag($0)
-                    }
-                }
-                .disabled(model.voices.isEmpty)
+                VoicePicker(model: model, narrator: narrator)
+                    .disabled(model.voices.isEmpty)
             }
             Section("Pauses") {
                 Toggle(isOn: $narrator.pauses.isShaped) {

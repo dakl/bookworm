@@ -166,9 +166,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         script = nil
         maker.forgetProblem()
         openDocument = nil
-        isFinding = false
-        findText = ""
-        NSApp.mainWindow?.makeFirstResponder(nil)  // so Space plays
+        stopFinding()
     }
 
     /// At launch, unless a file was opened already.
@@ -290,12 +288,20 @@ final class GlowwormModel: NSObject, ObservableObject {
         }
     }
 
+    var canFind: Bool { !text.isEmpty || !pageStarts.isEmpty }
+
     /// Searches what is read aloud, so page headers and figure labels are not found.
     private func find() {
         found = matches(of: findText, in: narrator.sentenceList)
         let place = narrator.location()
         foundIndex = found.firstIndex { $0.location >= place } ?? 0
         if !found.isEmpty { page?.find(found[foundIndex]) }
+    }
+
+    func stopFinding() {
+        isFinding = false
+        findText = ""
+        NSApp.mainWindow?.makeFirstResponder(nil)  // so Space plays
     }
 
     func findNext(_ step: Int) {
@@ -492,7 +498,7 @@ struct FindMenu: View {
     var body: some View {
         Group {
             Button("Find…") { model.isFinding = true }.keyboardShortcut("f")
-                .disabled(model.text.isEmpty && model.pageStarts.isEmpty)
+                .disabled(!model.canFind)
             Button("Find Next") { model.findNext(1) }.keyboardShortcut("g")
                 .disabled(model.found.isEmpty)
             Button("Find Previous") { model.findNext(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
@@ -610,7 +616,7 @@ struct GlowwormView: View {
                 .popover(isPresented: $model.isChoosingAddress, arrowEdge: .bottom) { AddressField(model: model) }
             tool("Read clipboard", "doc.on.clipboard", "⇧⌘V") { model.readClipboard() }
             tool("Find", "magnifyingglass", "⌘F") { model.isFinding = true }
-                .disabled(model.text.isEmpty && model.pageStarts.isEmpty)
+                .disabled(!model.canFind)
         }
     }
 
@@ -673,26 +679,14 @@ struct FindBar: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($isFocused)
                 .onSubmit { model.findNext(1) }
-                .onExitCommand(perform: close)
+                .onExitCommand(perform: model.stopFinding)
             Text(count).foregroundStyle(.secondary).monospacedDigit()
             Group {
-                Button {
-                    model.findNext(-1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                }
-                .help("Previous match").accessibilityLabel("Previous match")
-                .shortcutHint("⇧⌘G", commandKey, below: true)
-                Button {
-                    model.findNext(1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .help("Next match").accessibilityLabel("Next match")
-                .shortcutHint("⌘G", commandKey, below: true)
+                step(-1, "chevron.left", "Previous match", "⇧⌘G")
+                step(1, "chevron.right", "Next match", "⌘G")
             }
             .disabled(model.found.isEmpty)
-            Button("Done", action: close)
+            Button("Done", action: model.stopFinding)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -701,15 +695,19 @@ struct FindBar: View {
         Divider()
     }
 
+    private func step(_ step: Int, _ image: String, _ name: String, _ keys: String) -> some View {
+        Button {
+            model.findNext(step)
+        } label: {
+            Image(systemName: image)
+        }
+        .help(name).accessibilityLabel(name)
+        .shortcutHint(keys, commandKey, below: true)
+    }
+
     private var count: String {
         if model.findText.isEmpty { return "" }
         return model.found.isEmpty ? "Not found" : "\(model.foundIndex + 1) of \(model.found.count)"
-    }
-
-    private func close() {
-        model.isFinding = false
-        model.findText = ""
-        NSApp.mainWindow?.makeFirstResponder(nil)  // so Space plays
     }
 }
 
@@ -843,13 +841,9 @@ struct PlaybackBar: View {
 
     private var voiceMenu: some View {
         Menu {
-            Picker("Voice", selection: $narrator.voice) {
-                ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
-                    Text(narrator.model.voiceName($0)).tag($0)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+            VoicePicker(model: model, narrator: narrator)
+                .pickerStyle(.inline)
+                .labelsHidden()
         } label: {
             menuLabel(String(narrator.model.voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces))
         }
@@ -859,6 +853,19 @@ struct PlaybackBar: View {
     private func menuLabel(_ text: String) -> some View {
         Text(text).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
             .padding(.horizontal, 8).frame(height: 30)
+    }
+}
+
+struct VoicePicker: View {
+    @ObservedObject var model: GlowwormModel
+    @ObservedObject var narrator: Narrator
+
+    var body: some View {
+        Picker("Voice", selection: $narrator.voice) {
+            ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
+                Text(narrator.model.voiceName($0)).tag($0)
+            }
+        }
     }
 }
 
