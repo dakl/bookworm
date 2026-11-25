@@ -13,7 +13,9 @@ final class GlowwormModel: NSObject, ObservableObject {
     @Published var isChoosingFile = false
     @Published var title = "Glowworm"
     @Published var address = ""
-    @Published var voices: [String] = []
+    @Published private(set) var voices: [String] = []
+    @Published private(set) var isLoadingVoices = false
+    @Published private(set) var voiceProblem: String?
     @Published var isChoosingAddress = false
     @Published var isFetching = false
     @Published var notice: String?
@@ -34,13 +36,14 @@ final class GlowwormModel: NSObject, ObservableObject {
     private let library = Library.standard
     @Published private(set) var openDocument: String?  // its id in the library; nil for text that is not kept
     private var saving: AnyCancellable?
+    private var loading: AnyCancellable?
 
     override init() {
         narrator = Narrator(speech: speech)
         super.init()
-        speech.onVoices = { [weak self] in self?.voices = $0 }
         speech.onExit = { [weak self] in self?.notice = $0 }
         speech.start()
+        loading = narrator.$model.removeDuplicates().sink { [weak self] in self?.load($0) }
         hotKey = HotKey { [weak self] in
             MainActor.assumeIsolated { self?.readSelection() }
         }
@@ -50,6 +53,21 @@ final class GlowwormModel: NSObject, ObservableObject {
         saving = narrator.$currentWord.map { _ in }.merge(with: narrator.$isPlaying.map { _ in })
             .throttle(for: 2, scheduler: RunLoop.main, latest: true)
             .sink { [weak self] in self?.savePlace() }
+    }
+
+    private func load(_ model: VoiceModel) {
+        voices = []
+        voiceProblem = nil
+        isLoadingVoices = true
+        Task {
+            var problem: String?
+            var loaded: [String] = []
+            do { loaded = try await speech.load(model) } catch { problem = error.localizedDescription }
+            guard model == narrator.model else { return }  // changed again meanwhile
+            voices = loaded
+            voiceProblem = problem
+            isLoadingVoices = false
+        }
     }
 
     func savePlace() {
@@ -183,7 +201,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         let language = NLLanguageRecognizer.dominantLanguage(for: text)
         if let language, language != .english, text.count > 40 {
             let name = Locale(identifier: "en").localizedString(forLanguageCode: language.rawValue) ?? "another language"
-            notice = "This looks like \(name). The Kokoro voices here are English only."
+            notice = "This looks like \(name). The voices here are English only."
         }
     }
 
@@ -254,11 +272,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) { model.savePlace() }
 
-    /// Space in the main window, except in the address field or on a focused control.
+    /// Space in the main window, except in a text field or on a focused control.
     private static func isSpaceToPlay(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard event.charactersIgnoringModifiers == " ", modifiers.isEmpty, let window = event.window,
-            !(window is NSPanel), window.attachedSheet == nil
+            !(window is NSPanel), window.attachedSheet == nil,
+            window.identifier?.rawValue.contains("Settings") != true
         else { return false }
         if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor { return editor.string.isEmpty }
         // With keyboard navigation on, Space presses the button that has the focus.
@@ -311,6 +330,7 @@ struct GlowwormApp: App {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             }
         }
+        Settings { SettingsView(model: delegate.model, narrator: delegate.model.narrator) }
     }
 }
 
@@ -546,13 +566,10 @@ struct PlaybackBar: View {
         Button { narrator.toggle() } label: {
             ZStack {
                 Circle().fill(Desk.lamp.swiftUI.opacity(isEmpty ? 0.35 : 1))
-                if narrator.isWaiting {
-                    ProgressView().controlSize(.small).environment(\.colorScheme, .light)
-                } else {
-                    Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Desk.ink.swiftUI)
-                }
+                Image(systemName: narrator.isWaiting ? "ellipsis" : narrator.isPlaying ? "pause.fill" : "play.fill")
+                    .symbolEffect(.variableColor.iterative, isActive: narrator.isWaiting)
+                    .font(.system(size: 17, weight: narrator.isWaiting ? .bold : .regular))
+                    .foregroundStyle(Desk.ink.swiftUI)
             }
             .frame(width: 42, height: 42)
             .contentShape(.circle)
@@ -631,23 +648,18 @@ struct PlaybackBar: View {
         Menu {
             Picker("Voice", selection: $narrator.voice) {
                 ForEach(model.voices.isEmpty ? [narrator.voice] : model.voices, id: \.self) {
-                    Text(voiceName($0)).tag($0)
+                    Text(narrator.model.voiceName($0)).tag($0)
                 }
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } label: { menuLabel(String(voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)) }
-        .modifier(DeskMenu(name: "Voice", value: voiceName(narrator.voice)))
+        } label: { menuLabel(String(narrator.model.voiceName(narrator.voice).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)) }
+        .modifier(DeskMenu(name: "Voice", value: narrator.model.voiceName(narrator.voice)))
     }
 
     private func menuLabel(_ text: String) -> some View {
         Text(text).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
             .padding(.horizontal, 8).frame(height: 30)
-    }
-
-    /// "bm_george" is British, male: "George (UK)".
-    private func voiceName(_ id: String) -> String {
-        id.dropFirst(3).capitalized + (id.hasPrefix("b") ? " (UK)" : " (US)")
     }
 }
 

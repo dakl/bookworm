@@ -24,7 +24,6 @@ final class SpeechEngine {
     private var nextID = 1
     private var buffer = Data()
     private var failure: EngineError?
-    var onVoices: ([String]) -> Void = { _ in }
     var onExit: (String) -> Void = { _ in }
 
     func start() {
@@ -53,8 +52,15 @@ final class SpeechEngine {
         do { try process.run() } catch { fail("The speech engine did not start: \(error.localizedDescription)") }
     }
 
-    func speak(_ text: String, voice: String) async throws -> Reply {
-        try await send(["cmd": "speak", "text": text, "voice": voice])
+    /// Makes the model ready, and returns its voices.
+    func load(_ model: VoiceModel) async throws -> [String] {
+        try await send(["cmd": "load", "model": model.rawValue]).voices ?? []
+    }
+
+    func speak(_ text: String, model: VoiceModel, voice: String, spellsOut: Bool) async throws -> Reply {
+        try await send([
+            "cmd": "speak", "text": text, "model": model.rawValue, "voice": voice, "spell_out": spellsOut,
+        ])
     }
 
     func fetch(_ url: URL) async throws -> Reply {
@@ -81,7 +87,6 @@ final class SpeechEngine {
             let line = buffer[buffer.startIndex..<newline]
             buffer = Data(buffer[(newline + 1)...])
             guard let reply = try? JSONDecoder().decode(Reply.self, from: line) else { continue }
-            if let voices = reply.voices { onVoices(voices) }
             guard let continuation = waiting.removeValue(forKey: reply.id) else { continue }
             if let error = reply.error {
                 continuation.resume(throwing: EngineError(error))

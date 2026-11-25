@@ -19,10 +19,24 @@ final class Narrator: ObservableObject {
             UserDefaults.standard.set(rate, forKey: "rate")
         }
     }
-    @Published var voice: String = UserDefaults.standard.string(forKey: "voice") ?? "bm_george" {
+    @Published var model = VoiceModel.saved {
         didSet {
-            UserDefaults.standard.set(voice, forKey: "voice")
-            if voice != oldValue { restartWithNewVoice() }
+            guard model != oldValue else { return }
+            UserDefaults.standard.set(model.rawValue, forKey: "model")
+            voice = model.savedVoice  // restarts: no two models share a voice
+        }
+    }
+    @Published var voice: String = VoiceModel.saved.savedVoice {
+        didSet {
+            model.save(voice: voice)
+            if voice != oldValue { restartWithNewSound() }
+        }
+    }
+    /// "7.4 V" is sent through a small language model first, and read as "seven point four volts".
+    @Published var spellsOut = UserDefaults.standard.object(forKey: "spellsOut") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(spellsOut, forKey: "spellsOut")
+            if spellsOut != oldValue { restartWithNewSound() }
         }
     }
 
@@ -179,7 +193,7 @@ final class Narrator: ObservableObject {
         if plays { resume() } else { currentSentence = sentenceList[index] }
     }
 
-    private func restartWithNewVoice() {
+    private func restartWithNewSound() {
         guard !sentenceList.isEmpty else { return }
         let wasPlaying = isPlaying
         let sentence = readingSentence
@@ -298,7 +312,7 @@ final class Narrator: ObservableObject {
 
     private func clip(for sentence: Sentence) async -> Clip? {
         do {
-            let reply = try await speech.speak(sentence.text, voice: voice)
+            let reply = try await speech.speak(sentence.text, model: model, voice: voice, spellsOut: spellsOut)
             let data = Data(base64Encoded: reply.audio ?? "") ?? Data()
             let samples = data.withUnsafeBytes { raw in raw.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
             let words = (reply.words ?? []).map { row in

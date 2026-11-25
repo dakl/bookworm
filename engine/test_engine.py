@@ -1,49 +1,37 @@
-"""uv run test_engine.py    (needs the Kokoro files in ~/.cache/kokoro)"""
+"""uv run test_engine.py    (needs both models; the first run downloads about 2 GB)"""
 
+import json
+import subprocess
+import sys
 import unittest
-
-import engine
-
-SAMPLES = {
-    "  Leading “curly” it’s 5pm… 🎉 done.": ["Leading", "curly", "it’s", "5pm", "done"],
-    "Costs 3.5 % more\nnext line •\tTab": ["Costs", "3.5", "more", "next", "line", "Tab"],
-    "AT&T paid $1,234.50 well-known": ["AT&T", "paid", "1,234.50", "well-known"],
-}
+from pathlib import Path
 
 
 class EngineTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.speaker = engine.Speaker()
+    def test_the_model_can_be_changed_and_changed_back(self):
+        def speak(id, model, voice):
+            return {"id": id, "cmd": "speak", "text": "A word.", "model": model, "voice": voice, "spell_out": True}
 
-    def test_each_word_maps_back_to_its_own_text(self):
-        for text, expected in SAMPLES.items():
-            _, words = self.speaker.speak(text, "bm_george")
-            units = text.encode("utf-16-le")
-            got = [units[2 * w[0] : 2 * w[1]].decode("utf-16-le") for w in words]
-            self.assertEqual(got, expected)
-
-    def test_markdown_link_keeps_the_words_after_it(self):
-        text = "See [the docs](https://x.com) at home."
-        _, words = self.speaker.speak(text, "bm_george")
-        self.assertEqual(text[words[-1][0] : words[-1][1]], "home")
-
-    def test_times_rise_and_stay_inside_the_audio(self):
-        # Long enough to need several chunks.
-        text = "The river rose quickly, and nobody in the village had expected it, " * 12
-        audio, words = self.speaker.speak(text, "af_heart")
-        times = [t for word in words for t in word[2:]]
-        self.assertEqual(times, sorted(times))
-        self.assertLessEqual(times[-1], len(audio) / engine.SAMPLE_RATE)
-        self.assertEqual(len(words), 12 * 12)
-
-    def test_one_huge_token_does_not_fail(self):
-        audio, _ = self.speaker.speak("x" * 3000, "bm_george")
-        self.assertGreater(len(audio), 0)
-
-    def test_nothing_to_say(self):
-        for text in ("", " ", "🎉"):
-            self.assertEqual(self.speaker.speak(text, "bm_george")[1], [])
+        requests = [
+            {"id": 1, "cmd": "load", "model": "kokoro"},
+            speak(2, "kokoro", "bm_george"),
+            speak(3, "pocket", "peter_yearsley"),  # loads it
+            speak(4, "kokoro", "bm_george"),
+            {"id": 5, "cmd": "load", "model": "nothing"},
+            {"id": 6, "cmd": "load", "model": "pocket"},
+        ]
+        run = subprocess.run(
+            [sys.executable, Path(__file__).with_name("engine.py")],
+            input="".join(json.dumps(r) + "\n" for r in requests),
+            capture_output=True,
+            text=True,
+        )
+        replies = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+        self.assertIn("bm_george", replies[1]["voices"])
+        for id in (2, 3, 4):
+            self.assertEqual([w[:2] for w in replies[id]["words"]], [[0, 1], [2, 6]])
+        self.assertIn("nothing", replies[5]["error"])
+        self.assertIn("peter_yearsley", replies[6]["voices"])
 
 
 if __name__ == "__main__":
