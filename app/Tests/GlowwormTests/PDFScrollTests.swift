@@ -47,3 +47,26 @@ private func wheel(_ delta: Int32, over view: NSView) -> NSEvent {
     settle()
     #expect(abs(clip.bounds.origin.y - before) < 1)
 }
+
+/// A pinch zooms PDFKit's scroll view, and SwiftUI sets the same frame size again every
+/// 60 ms or so meanwhile. Neither that nor a later resize may fit the page back.
+@MainActor @Test func aPinchZoomStaysThroughARelayout() throws {
+    let label = NSTextField(labelWithString: "One two three")
+    label.frame = NSRect(x: 0, y: 0, width: 600, height: 400)  // fits under the 1.5× cap
+    let document = try #require(PDFDocument(data: label.dataWithPDF(inside: label.bounds)))
+    let view = ReadingPDFView(frame: NSRect(x: 0, y: 0, width: 700, height: 500))
+    view.document = document
+    view.setUp()
+    let fitted = view.scaleFactor
+    let scroll = try #require(view.documentView?.enclosingScrollView)
+    NotificationCenter.default.post(name: NSScrollView.willStartLiveMagnifyNotification, object: scroll)
+    view.scaleFactor = fitted * 2
+    view.setFrameSize(view.frame.size)
+    #expect(abs(view.scaleFactor - fitted * 2) < 0.01)
+    view.setFrameSize(NSSize(width: 900, height: 500))
+    #expect(abs(view.scaleFactor - fitted * 2) < 0.01)
+    view.zoom(0)
+    let refitted = view.scaleFactor
+    view.setFrameSize(NSSize(width: 1100, height: 500))
+    #expect(view.scaleFactor > refitted)  // fitted again after Reset Zoom, so it follows the width
+}

@@ -50,10 +50,17 @@ final class ReadingPDFView: PDFView, ReadingPage {
     /// The glow lies on the pages. No bottom inset for the player: PDFKit's document view is not
     /// flipped, and with one, every scroll and relayout moved the pages up by the inset.
     func setUp() {
-        documentView?.enclosingScrollView?.automaticallyAdjustsContentInsets = false
+        guard let scroll = documentView?.enclosingScrollView else { return }
+        scroll.automaticallyAdjustsContentInsets = false
         for view in glow { documentView?.addSubview(view) }
+        // A pinch zooms the scroll view, not through scaleFactor, so this is how a pinch is seen.
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSScrollView.willStartLiveMagnifyNotification, object: nil)
+        center.addObserver(self, selector: #selector(pinched), name: NSScrollView.willStartLiveMagnifyNotification, object: scroll)
         fit()
     }
+
+    @objc private func pinched() { isFitted = false }
 
     private func fit() {
         guard isFitted, !frame.isEmpty else { return }
@@ -83,10 +90,12 @@ final class ReadingPDFView: PDFView, ReadingPage {
     }
 
     // A new window gets its size after its document, and a new size moves the page.
+    // The size is set again unchanged about every 60 ms during a pinch: fitting then undid the pinch.
     override func setFrameSize(_ size: NSSize) {
         let isFirst = frame.isEmpty
+        let isNew = size != frame.size
         super.setFrameSize(size)
-        fit()
+        if isNew { fit() }
         if isFirst || pageStarts.isEmpty { showPlace() }
     }
 
