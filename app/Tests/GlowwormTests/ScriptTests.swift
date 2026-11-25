@@ -77,3 +77,29 @@ private func read(_ reply: String) -> (edits: [Script.Edit], refused: Int) {
     let text = ["To evaluate the importance of the parts we varied our model in 4 ways 512 2048 8 64 64 0.1 0.1 25.8 65."]
     #expect(ScriptReader(text).read(#"{"n": 0, "skip": "table"}"#, part: 0..<1).refused == 1)
 }
+
+@Test func aSymbolThatTouchesAWordGetsASpace() {
+    let text = "It is only≃350 km."
+    let edits = ScriptReader([text]).read(#"{"n": 0, "find": "≃350 km", "say": "about three hundred fifty kilometers"}"#, part: 0..<1).edits
+    #expect(Spoken(text, edits).text == "It is only about three hundred fifty kilometers.")
+}
+
+@Test func authorsThatRunIntoASentenceLeaveTheSentence() {
+    let text = [
+        "Observation of Gravitational Waves from a Merger", "Ann Lee Bo Ek {ann,bo}@example.org In this paper, we present a model that reads text.",
+        "Ann Lee, University of Uppsala", "Abstract",
+    ]
+    func count(_ reply: String) -> Int { ScriptReader(text).read(reply, part: 0..<4).edits.count }
+    #expect(count(#"{"n": 0, "skip": "author"}"#) == 0)
+    #expect(count(#"{"n": 1, "skip": "author"}"#) == 0)
+    #expect(count(#"{"n": 2, "skip": "author"}"#) == 1)
+    #expect(count(#"{"n": 3, "skip": "author"}"#) == 0)
+    #expect(count(#"{"n": 1, "find": "Ann Lee Bo Ek {ann,bo}@example.org", "say": ""}"#) == 1)
+}
+
+@Test func aReplyThatStopsEarlyIsSeen() {
+    let reader = ScriptReader((0..<20).map { "It is \($0) m." })
+    let full = (0..<20).map { #"{"n": \#($0), "find": "\#($0)", "say": "x"}"# }.joined(separator: "\n")
+    #expect(!reader.isThin(full, part: 0..<20))
+    #expect(reader.isThin(#"{"n": 0, "skip": "none"}"#, part: 0..<20))
+}

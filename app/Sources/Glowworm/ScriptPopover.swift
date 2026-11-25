@@ -46,7 +46,7 @@ struct ScriptPopover: View {
     private func summary(_ script: Script) -> String {
         let reworded = script.edits.count - script.skipped
         var text = "\(reworded.formatted()) places are said in words and \(script.skipped.formatted()) are left out."
-        if script.refused > 0 { text += " \(script.refused.formatted()) changes were refused, because they touched plain text." }
+        if script.refused > 0 { text += " \(script.refused.formatted()) changes did not pass the checks." }
         if !script.isComplete { text += " Claude did not finish the document." }
         return text
     }

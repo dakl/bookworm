@@ -53,6 +53,10 @@ struct Spoken: Equatable {
         for (range, say) in changes.sorted(by: { $0.range.location < $1.range.location }) {
             keep(to: range.location)
             position = NSMaxRange(range)
+            var say = say
+            // A symbol can touch a word: "only≃350" must not become "onlyabout three hundred fifty".
+            if let first = say.unicodeScalars.first, isWord(first), isWordUnit(range.location - 1, of: written) { say = " " + say }
+            if let last = say.unicodeScalars.last, isWord(last), isWordUnit(position, of: written) { say += " " }
             units += Array(say.utf16)
             sources += Array(repeating: range, count: say.utf16.count)
             // "deep nets [41], but" must not become "deep nets , but".
@@ -74,6 +78,12 @@ struct Spoken: Equatable {
         guard local.length > 0, NSMaxRange(local) <= sources.count else { return NSRange(location: 0, length: 0) }
         return NSUnionRange(sources[local.location], sources[NSMaxRange(local) - 1])
     }
+}
+
+private func isWord(_ scalar: Unicode.Scalar) -> Bool { CharacterSet.alphanumerics.contains(scalar) }
+
+private func isWordUnit(_ index: Int, of units: [UInt16]) -> Bool {
+    units.indices.contains(index) && Unicode.Scalar(units[index]).map(isWord) == true
 }
 
 /// Where the quote stands on its own, not inside a longer word or number.
@@ -135,13 +145,20 @@ struct ScriptReader {
         return (edits, refused)
     }
 
+    /// Now and then a reply stops after a few lines: most of the sentences with a number have no line.
+    func isThin(_ reply: String, part: Range<Int>) -> Bool {
+        let done = Set(reply.split(whereSeparator: \.isNewline).compactMap { try? JSONDecoder().decode(Line.self, from: Data($0.utf8)).n })
+        let needed = part.filter { sentences[$0].contains(where: \.isNumber) }
+        return needed.count >= 10 && needed.count(where: done.contains) * 2 < needed.count
+    }
+
     private func edit(_ line: Line) -> Script.Edit? {
         let sentence = sentences[line.n]
         if let reason = line.skip {
             return canSkip(line.n, reason) ? Script.Edit(sentence: sentence, find: sentence, say: "") : nil
         }
         guard let find = line.find, let say = line.say, !find.isEmpty, place(of: find, in: sentence) != nil,
-            say.isEmpty ? isCitation(find) : canSay(say, for: find)
+            say.isEmpty ? isCitation(find) || isAuthors(find) : canSay(say, for: find)
         else { return nil }
         return Script.Edit(sentence: sentence, find: find, say: say)
     }
@@ -155,6 +172,9 @@ struct ScriptReader {
             // Without a heading: an entry has a number, or is a piece such as "Phys. Rev." near the end.
             return sentence.contains(where: \.isNumber) || (sentence.count < 30 && n * 2 > sentences.count)
         case "author":
+            // The page can run the authors into the first sentence. A title has small words too, but few names do.
+            let small = words.count { Self.proseWords.contains($0.lowercased()) || $0 == "a" }
+            if n == abstract || small >= 3 && (sentence.contains("@") || small * 4 >= words.count) { return false }
             if let abstract { if n < abstract { return true } }
             let names = words.count { $0.first?.isUppercase == true || $0.contains("@") || $0.contains(where: \.isNumber) }
             return names * 2 >= words.count
@@ -170,8 +190,13 @@ struct ScriptReader {
     }
 
     private static let proseWords: Set<String> = [
-        "the", "of", "to", "in", "and", "is", "are", "we", "our", "that", "for", "with", "as", "on", "by",
+        "the", "of", "to", "in", "and", "is", "are", "we", "our", "that", "for", "with", "as", "on", "by", "from", "this",
     ]
+
+    /// Names with an address, in front of a sentence that they run into.
+    private func isAuthors(_ text: String) -> Bool {
+        text.contains("@") && text.split(separator: " ").count { Self.proseWords.contains($0.lowercased()) } < 3
+    }
 
     /// In brackets, or with no words at all, such as a raised "12,13".
     private func isCitation(_ text: String) -> Bool {

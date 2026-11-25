@@ -41,8 +41,14 @@ final class ScriptMaker: ObservableObject {
                         guard let range = waiting.popFirst() else { return }
                         let input = range.map { "\($0)\t\(texts[$0].replacingOccurrences(of: "\n", with: " "))" }
                         group.addTask {
-                            (range, try await ClaudeCommand.run(
-                                prompt: prompt, input: input.joined(separator: "\n"), dollars: Self.dollars).text)
+                            var reply = ""
+                            for _ in 0..<2 {  // once more when Claude gave up early
+                                let next = try await ClaudeCommand.run(
+                                    prompt: prompt, input: input.joined(separator: "\n"), dollars: Self.dollars).text
+                                if next.count > reply.count { reply = next }
+                                if !reader.isThin(reply, part: range) { break }
+                            }
+                            return (range, reply)
                         }
                     }
                     for _ in 0..<Self.atOnce { startNext() }
@@ -77,8 +83,9 @@ final class ScriptMaker: ObservableObject {
         {"n": 3, "skip": "author"}
            Leave out the whole sentence. The reason is one of:
            "reference": an entry of the reference list, or its heading
-           "author": author names, affiliations, emails under the title, page headers, publication notices
+           "author": author names, affiliations, emails under the title, page headers, publication notices; never the title
            "table": table cells, or labels from inside a figure, that came out as a sentence
+           The PDF can run these into a real sentence. Then do not skip it. For authors, leave out only the names and addresses, with "find" and an empty "say".
 
         Rules:
         - "find" is copied exactly from the sentence, and is as short as possible: only the words that change, not the sentence around them. Two changes in one sentence are two lines.
