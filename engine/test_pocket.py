@@ -1,4 +1,4 @@
-"""uv run test_pocket.py    (the first run downloads Pocket TTS and Qwen, about 2 GB)"""
+"""uv run test_pocket.py    (the first run downloads Pocket TTS and Tontaube, about 5 GB)"""
 
 import unittest
 
@@ -60,6 +60,28 @@ class GuardTest(unittest.TestCase):
     def test_added_words_are_removed(self):
         self.check("Plain words here.", "Sure! Plain words here.", "Plain words here.")
 
+    def test_a_name_may_be_split_if_it_is_still_said(self):
+        self.check("We use StyleTTS 2 here.", "We use Style TTS two here.", "We use Style TTS two here.")
+
+    def test_a_number_is_never_said_in_part(self):
+        # "and" and "point" stand both in the sentence and in the number.
+        for written, spoken in (
+            ("As in [11, 42] and then so.", "As in references eleven and forty-two and then so."),
+            ("To 80.5% (7.7% point gain) now.", "To eighty point five percent (seven point seven percent point gain) now."),
+            ("Below 10−6 of observing it.", "Below ten to the power of minus six of observing it."),
+        ):
+            self.check(written, spoken, spoken)
+
+    def test_citations_are_left_out(self):
+        self.check("It works [3, 45], and well [7].", "It works, and well.", "It works, and well.")
+        self.check(
+            "Words (Le and Mikolov, 2014) and more (Dai et al., 2015).", "Words and more.", "Words and more."
+        )
+        self.check("Our protocol (number IRB-AAAR8655) is here.", "Our protocol is here.", "Our protocol (number IRB-AAAR8655) is here.")
+
+    def test_a_joined_word_is_split(self):
+        self.check("So that Fmust be 2 here.", "So that F must be two here.", "So that F must be two here.")
+
 
 class PathTest(unittest.TestCase):
     def test_moves_forward_only(self):
@@ -110,6 +132,14 @@ class SpeakerTest(unittest.TestCase):
             self.assertEqual(text_of(rewriter.rewrite("Plain words, all of them.")), "Plain words, all of them.")
         finally:
             rewriter._generate = generate
+
+    def test_the_model_spells_out(self):
+        for written, spoken in (
+            ("Set it to 7.4 V first.", "Set it to seven point four volts first."),
+            ("It has 27,040,500 weights.", "It has twenty-seven million forty thousand five hundred weights."),
+            ("It is 3.57% on the test set [41].", "It is three point five seven percent on the test set."),
+        ):
+            self.assertEqual(text_of(self.speaker.rewriter.rewrite(written)), spoken)
 
     def test_one_huge_token_does_not_fail(self):
         audio, _ = self.speaker.speak("x" * 300, VOICE, True)

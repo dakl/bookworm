@@ -1,4 +1,4 @@
-"""uv run test_engine.py    (needs both models; the first run downloads about 2 GB)"""
+"""uv run test_engine.py    (needs both models; the first run downloads about 5 GB)"""
 
 import json
 import subprocess

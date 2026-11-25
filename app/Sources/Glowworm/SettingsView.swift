@@ -44,9 +44,10 @@ struct SettingsView: View {
             }
             Section("Numbers and symbols (Pocket TTS only)") {
                 Toggle(isOn: $narrator.spellsOut) {
-                    Text("Spell out with Qwen")
+                    Text("Spell out with Tontaube")
                     Text(
-                        "Reads “7.4 V” as “seven point four volts”. Uses more than 1 GB of memory. "
+                        "Reads “7.4 V” as “seven point four volts” and leaves out citations such as “[12]”. English only. "
+                            + "Uses more than 1 GB of memory, and the first time downloads 3.4 GB. "
                             + "Without it, Pocket TTS can stop in the middle of a sentence with a number.")
                 }
                 .disabled(narrator.model != .pocket)
