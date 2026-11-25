@@ -14,7 +14,7 @@ struct PDFPane: NSViewRepresentable {
     func makeNSView(context: Context) -> ReadingPDFView {
         let view = ReadingPDFView()
         view.displayMode = .singlePageContinuous
-        view.backgroundColor = Desk.top
+        view.backgroundColor = Desk.underPage
         // The desk shows on all sides of the page.
         view.pageBreakMargins = NSEdgeInsets(top: 22, left: 36, bottom: 22, right: 36)
         onShow(view)

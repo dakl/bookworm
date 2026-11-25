@@ -27,7 +27,6 @@ struct Sidebar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Desk.header.swiftUI)
     }
 
     private func row(_ document: SavedDocument) -> some View {
@@ -77,7 +76,7 @@ private struct SidebarRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Desk.edge.swiftUI.opacity(isOpen ? 0.75 : isOver ? 0.35 : 0), in: .rect(cornerRadius: 8))
+        .background(Desk.row.swiftUI.opacity(isOpen ? 0.75 : isOver ? 0.35 : 0), in: .rect(cornerRadius: 8))
         .contentShape(.rect)
         .onHover { isOver = $0 }
         .help(title)
@@ -91,7 +90,7 @@ struct Bar: View {
     var body: some View {
         GeometryReader { space in
             Capsule().fill(Desk.track.swiftUI)
-            Capsule().fill(Desk.lamp.swiftUI).frame(width: max(4, space.size.width * fraction))
+            Capsule().fill(Desk.accent.swiftUI).frame(width: max(4, space.size.width * fraction))
         }
         .frame(height: 4)
         .accessibilityHidden(true)

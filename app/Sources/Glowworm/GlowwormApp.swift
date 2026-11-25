@@ -259,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = GlowwormModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Theme.saved.apply()
         NSApp.servicesProvider = model
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
             guard Self.isSpaceToPlay(event) else { return event }
@@ -379,12 +380,9 @@ struct GlowwormView: View {
                 .background(Desk.top.swiftUI)
                 .navigationTitle(model.title)
                 .toolbar { toolbar }
-                .toolbarBackground(Desk.header.swiftUI, for: .windowToolbar)
-                .toolbarBackground(.visible, for: .windowToolbar)
         }
         .overlay { ToolbarHints(anchors: anchors, commandKey: commandKey) }
-        .tint(Desk.lamp.swiftUI)
-        .preferredColorScheme(.dark)
+        .tint(Desk.accent.swiftUI)
         .fileImporter(isPresented: $model.isChoosingFile, allowedContentTypes: [.pdf]) { result in
             if case .success(let file) = result { model.open(file) }
         }
@@ -471,7 +469,6 @@ struct AddressField: View {
             Button("Read", action: read).disabled(model.address.isEmpty)
         }
         .padding(14)
-        .background(Desk.bar.swiftUI.scaleEffect(1.5))  // the arrow as well
         .onAppear { isFocused = true }
     }
 
@@ -547,7 +544,7 @@ struct PlaybackBar: View {
             RoundedRectangle(cornerRadius: 24)
                 .fill(Desk.bar.swiftUI)
                 .strokeBorder(Desk.edge.swiftUI)
-                .shadow(color: Color(.sRGB, red: 0.02, green: 0.04, blue: 0.08, opacity: 0.45), radius: 15, y: 10)
+                .shadow(color: Desk.shadow.swiftUI, radius: 15, y: 10)
         }
         .disabled(isEmpty)
     }
@@ -596,7 +593,7 @@ struct PlaybackBar: View {
             GeometryReader { space in
                 Bar(fraction: fraction)
                     .overlay(alignment: .leading) {
-                        Circle().fill(Desk.lamp.swiftUI).frame(width: 12, height: 12)
+                        Circle().fill(Desk.accent.swiftUI).frame(width: 12, height: 12)
                             .offset(x: space.size.width * fraction - 6)
                             .opacity(isOverProgress || dragged != nil ? 1 : 0)
                     }

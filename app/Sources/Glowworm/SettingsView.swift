@@ -3,9 +3,19 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: GlowwormModel
     @ObservedObject var narrator: Narrator
+    @AppStorage(Theme.key) private var theme = Theme.system
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                // Not segmented: its selected segment is white on the lamp colour.
+                .pickerStyle(.radioGroup)
+                .horizontalRadioGroupLayout()
+                .onChange(of: theme) { theme.apply() }
+            }
             Section("Voice") {
                 Picker("Model", selection: $narrator.model) {
                     ForEach(VoiceModel.allCases, id: \.self) { choice in
@@ -43,12 +53,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .background(Desk.top.swiftUI)
-        .toolbarBackground(Desk.header.swiftUI, for: .windowToolbar)
-        .toolbarBackground(.visible, for: .windowToolbar)
-        .tint(Desk.lamp.swiftUI)
-        .preferredColorScheme(.dark)
+        .tint(Desk.accent.swiftUI)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
     }

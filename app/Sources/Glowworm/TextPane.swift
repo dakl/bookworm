@@ -31,7 +31,7 @@ struct TextPane: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.drawsBackground = false
-        view.insertionPointColor = Desk.lamp
+        view.insertionPointColor = Desk.accent
         view.autoresizingMask = [.width]
         view.isVerticallyResizable = true
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
@@ -71,7 +71,7 @@ struct TextPane: NSViewRepresentable {
         layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
         if let sentence, NSMaxRange(sentence) <= whole.length {
             layout.addTemporaryAttribute(
-                .backgroundColor, value: Desk.lamp.withAlphaComponent(0.14), forCharacterRange: sentence)
+                .backgroundColor, value: Desk.sentence, forCharacterRange: sentence)
         }
         if let word, NSMaxRange(word) <= whole.length {
             layout.addTemporaryAttributes(
