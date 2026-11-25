@@ -44,7 +44,8 @@ final class ScriptMaker: ObservableObject {
                             var reply = ""
                             for _ in 0..<2 {  // once more when Claude gave up early
                                 let next = try await ClaudeCommand.run(
-                                    prompt: prompt, input: input.joined(separator: "\n"), dollars: Self.dollars).text
+                                    prompt: prompt, input: input.joined(separator: "\n"), dollars: Self.dollars
+                                ).text
                                 if next.count > reply.count { reply = next }
                                 if !reader.isThin(reply, part: range) { break }
                             }

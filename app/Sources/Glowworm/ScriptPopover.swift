@@ -70,10 +70,11 @@ struct ScriptSettings: View {
             HStack(alignment: .top) {
                 Text(
                     "Keep the three line formats. Glowworm refuses a change to plain words, a quote it cannot "
-                        + "find, and a skip for any other reason. Changes apply the next time you press Prepare.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                        + "find, and a skip for any other reason. Changes apply the next time you press Prepare."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Restore Default") { prompt = ScriptMaker.defaultPrompt }
                     .disabled(prompt == ScriptMaker.defaultPrompt)

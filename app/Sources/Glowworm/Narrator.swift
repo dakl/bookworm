@@ -332,7 +332,8 @@ final class Narrator: ObservableObject {
             if let clip {
                 clips[wanted] = clip
                 pace.characters += Double(sentence.speech.utf16.count)
-                pace.seconds += pauses.isShaped
+                pace.seconds +=
+                    pauses.isShaped
                     ? Double(clip.speech.count) / Self.sampleRate + pauses.gap(after: sentence)
                     : Double(clip.samples.count) / Self.sampleRate
                 if isPlaying { pump() }

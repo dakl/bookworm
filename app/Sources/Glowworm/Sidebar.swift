@@ -34,7 +34,9 @@ struct Sidebar: View {
         // The open document moves as it is read; the others stand where they were left.
         let fraction = isOpen ? narrator.fraction : document.fraction
         let seconds = isOpen ? narrator.duration : document.seconds
-        return Button { model.reopen(document) } label: {
+        return Button {
+            model.reopen(document)
+        } label: {
             SidebarRow(
                 title: document.title, fraction: fraction,
                 status: status(fraction, seconds), isOpen: isOpen)

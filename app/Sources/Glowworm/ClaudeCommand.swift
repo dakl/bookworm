@@ -2,11 +2,15 @@ import Foundation
 
 /// One run of the `claude` command, with no tools and none of the user's settings: text in, text out.
 enum ClaudeCommand {
-    private static let folders = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", NSHomeDirectory() + "/.claude/local"]
+    private static let folders = [
+        "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", NSHomeDirectory() + "/.claude/local",
+    ]
 
     private struct Reply: Decodable {
         let result: String?
+        // swift-format-ignore: AlwaysUseLowerCamelCase, the names in the reply
         let is_error: Bool?
+        // swift-format-ignore: AlwaysUseLowerCamelCase
         let total_cost_usd: Double?
     }
 

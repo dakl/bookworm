@@ -26,9 +26,11 @@ final class NowPlaying {
         }
         // After the change, not during it: a published value is announced before it is set.
         title.removeDuplicates().map { [weak self] title in { self?.title = title } }
-            .merge(with: narrator.$isPlaying.removeDuplicates().map { _ in {} },
+            .merge(
+                with: narrator.$isPlaying.removeDuplicates().map { _ in {} },
                 narrator.$currentSentence.removeDuplicates().map { _ in {} },
-                narrator.$rate.removeDuplicates().map { _ in {} })
+                narrator.$rate.removeDuplicates().map { _ in {} }
+            )
             .receive(on: DispatchQueue.main)
             .sink { [weak self] change in
                 change()

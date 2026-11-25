@@ -14,10 +14,12 @@ private func read(_ reply: String) -> (edits: [Script.Edit], refused: Int) {
 }
 
 @Test func aScriptSaysNumbersAndLeavesOutCitations() throws {
-    let edits = read(#"""
+    let edits = read(
+        #"""
         {"n": 2, "find": "3.57%", "say": "three point five seven percent"}
         {"n": 2, "find": "[41]", "say": ""}
-        """#).edits
+        """#
+    ).edits
     let spoken = Spoken(paper[2], edits)
     #expect(spoken.text == "Residual nets reach three point five seven percent error, which won.")
     // Every spoken word lights the written words it stands for.
@@ -86,7 +88,8 @@ private func read(_ reply: String) -> (edits: [Script.Edit], refused: Int) {
 
 @Test func authorsThatRunIntoASentenceLeaveTheSentence() {
     let text = [
-        "Observation of Gravitational Waves from a Merger", "Ann Lee Bo Ek {ann,bo}@example.org In this paper, we present a model that reads text.",
+        "Observation of Gravitational Waves from a Merger",
+        "Ann Lee Bo Ek {ann,bo}@example.org In this paper, we present a model that reads text.",
         "Ann Lee, University of Uppsala", "Abstract",
     ]
     func count(_ reply: String) -> Int { ScriptReader(text).read(reply, part: 0..<4).edits.count }

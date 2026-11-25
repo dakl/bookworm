@@ -76,7 +76,8 @@ struct DeskButtonStyle: ButtonStyle {
                 .foregroundStyle(Desk.secondary.swiftUI.opacity(isEnabled ? 1 : 0.4))
                 .background(
                     Desk.hover.swiftUI.opacity(!isEnabled ? 0 : configuration.isPressed ? 1 : isOver ? 0.6 : 0),
-                    in: .rect(cornerRadius: 8))
+                    in: .rect(cornerRadius: 8)
+                )
                 .contentShape(.rect)
                 .onHover { isOver = $0 }
         }
