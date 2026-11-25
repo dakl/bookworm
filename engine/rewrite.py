@@ -39,20 +39,14 @@ INSTRUCTION = (
 BEGIN, END = "<think></think><tool_call>", "</tool_call>"
 INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\ufe00-\ufe0f]")
 
-ABBREVIATIONS = set(
-    "fig figs eq eqs sec secs tab pp dr mr mrs st etc eg ie vs no ch et al approx".split()
-)
+ABBREVIATIONS = set("fig figs eq eqs sec secs tab pp dr mr mrs st etc eg ie vs no ch et al approx".split())
 UNITS = set(
     "V A W Wh Ah mAh mA mV kV kW mW Hz kHz MHz GHz Nm N m mm cm km m/s km/h kg g mg s ms "
     "°C °F K kB MB GB TB Ω kΩ µF nF pF mph".split()
 )
-MONTHS = set(
-    "january february march april may june july august september october november december".split()
-)
+MONTHS = set("january february march april may june july august september october november december".split())
 # Digits, signs, Greek letters, and brackets in a word, as in "F(x)".
-SYMBOL = re.compile(
-    r"[0-9<>%$£€^=/&+±×÷°µ·†ˆ˜þ¼-¾\u0370-\u03ff\u2070-\u209f\u2190-\u22ff\u25e6]|\w[(\[{]"
-)
+SYMBOL = re.compile(r"[0-9<>%$£€^=/&+±×÷°µ·†ˆ˜þ¼-¾\u0370-\u03ff\u2070-\u209f\u2190-\u22ff\u25e6]|\w[(\[{]")
 ROMAN = re.compile(r"[IVX]{2,}")
 CITATION = re.compile(r"\[[^\[\]]*\d[^\[\]]*\]\)?[.,;:]?")
 AUTHOR_YEAR = re.compile(r"\([^()]*\b(?:19|20)\d\d[a-z]?\)")
@@ -76,9 +70,7 @@ def downloaded() -> Path:
         original = MODEL_DIR.with_suffix(".download")
         partial = MODEL_DIR.with_suffix(".partial")
         shutil.rmtree(partial, ignore_errors=True)  # convert will not write over one
-        snapshot_download(
-            MODEL, revision=REVISION, local_dir=original, allow_patterns=["*.json", "*.safetensors"]
-        )
+        snapshot_download(MODEL, revision=REVISION, local_dir=original, allow_patterns=["*.json", "*.safetensors"])
         convert(str(original), mlx_path=str(partial), quantize=True, q_bits=BITS)
         partial.rename(MODEL_DIR)
         shutil.rmtree(original)
@@ -170,8 +162,7 @@ def guarded(sentence: str, rewritten: str) -> list[Piece]:
     pieces: list[Piece] = []
 
     def keep(first: int, last: int) -> None:
-        for w in old[first:last]:
-            pieces.append(Piece(w.group()[:MAX_LETTERS], w.start(), w.end(), False))
+        pieces.extend(Piece(w.group()[:MAX_LETTERS], w.start(), w.end(), False) for w in old[first:last])
 
     for same, a0, a1, b0, b1 in joined(hunks([key(w.group()) for w in old], [key(w) for w in new])):
         spoken = " ".join(new[b0:b1])
@@ -180,8 +171,10 @@ def guarded(sentence: str, rewritten: str) -> list[Piece]:
         elif not spoken:
             if not CITATION.fullmatch(" ".join(w.group() for w in old[a0:a1])):
                 keep(a0, a1)
-        elif a1 > a0 and any(allowed[a0:a1]) and all_said(
-            [key(w.group()) for w, free in zip(old[a0:a1], allowed[a0:a1]) if not free], new[b0:b1]
+        elif (
+            a1 > a0
+            and any(allowed[a0:a1])
+            and all_said([key(w.group()) for w, free in zip(old[a0:a1], allowed[a0:a1]) if not free], new[b0:b1])
         ):
             pieces.append(Piece(spoken, old[a0].start(), old[a1 - 1].end(), True))
         elif a1 == a0 + 1 and re.fullmatch(r"[A-Za-z] [a-z]{2,}", spoken) and key(spoken) == key(old[a0].group()):
@@ -229,9 +222,7 @@ def left_out(sentence: str, said: set[str]) -> set[int]:
     for citation in AUTHOR_YEAR.finditer(sentence):
         names = [key(name) for name in re.findall(r"[A-Z]\w+", citation.group())]
         if names and not said & set(names):
-            starts |= {
-                w.start() for w in written_words(sentence) if citation.start() <= w.start() < citation.end()
-            }
+            starts |= {w.start() for w in written_words(sentence) if citation.start() <= w.start() < citation.end()}
     return starts
 
 

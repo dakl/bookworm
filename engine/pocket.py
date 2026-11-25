@@ -38,9 +38,7 @@ class Speaker:
         self.listener = Listener(self.model)
         self.voices: dict[str, dict] = {}
 
-    def speak(
-        self, text: str, voice: str, spell_out: bool
-    ) -> tuple[np.ndarray, list[list[float]]]:
+    def speak(self, text: str, voice: str, spell_out: bool) -> tuple[np.ndarray, list[list[float]]]:
         """Audio for `text`, and [start, end, t0, t1] for each written word."""
         if not spell_out and self.rewriter and self.rewriter.loading:
             self.rewriter = rewrite.Rewriter()  # gives back the memory of the old one's model
@@ -62,8 +60,7 @@ class Speaker:
         for number, chunk in enumerate(self.listener.chunks):
             length = seconds.get(number, 0)
             timed += [
-                (word, clock + min(t0, length), clock + min(t1, length))
-                for word, t0, t1 in self.listener.words(chunk)
+                (word, clock + min(t0, length), clock + min(t1, length)) for word, t0, t1 in self.listener.words(chunk)
             ]
             clock += length
         return np.concatenate(audio), written_times(text, sources, timed)
@@ -114,9 +111,7 @@ class Listener:
         offsets = self.tokenizer.encode(chunk.text).offsets
         timed = []
         for match in WORD.finditer(chunk.text):
-            tokens = [
-                i for i, (a, b) in enumerate(offsets) if a < match.end() and b > match.start()
-            ]
+            tokens = [i for i, (a, b) in enumerate(offsets) if a < match.end() and b > match.start()]
             frames = np.flatnonzero(np.isin(path, tokens))
             if len(frames):
                 timed.append(
@@ -169,9 +164,7 @@ def written_times(text, sources, timed) -> list[list[float]]:
     matcher = SequenceMatcher(None, [x for x, _ in said], [x for x, _ in heard], autojunk=False)
     times: dict[tuple[int, int], list[float]] = {}  # several spoken words can share one range
     for block in matcher.get_matching_blocks():
-        for (_, source), (_, word) in zip(
-            said[block.a : block.a + block.size], heard[block.b : block.b + block.size]
-        ):
+        for (_, source), (_, word) in zip(said[block.a : block.a + block.size], heard[block.b : block.b + block.size]):
             _, start, end = sources[source]
             _, t0, t1 = timed[word]
             times.setdefault((start, end), [t0, t1])[1] = t1

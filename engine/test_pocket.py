@@ -1,5 +1,6 @@
 """uv run test_pocket.py    (the first run downloads Pocket TTS and Tontaube, about 5 GB)"""
 
+import os
 import unittest
 
 import numpy as np
@@ -67,17 +68,22 @@ class GuardTest(unittest.TestCase):
         # "and" and "point" stand both in the sentence and in the number.
         for written, spoken in (
             ("As in [11, 42] and then so.", "As in references eleven and forty-two and then so."),
-            ("To 80.5% (7.7% point gain) now.", "To eighty point five percent (seven point seven percent point gain) now."),
+            (
+                "To 80.5% (7.7% point gain) now.",
+                "To eighty point five percent (seven point seven percent point gain) now.",
+            ),
             ("Below 10−6 of observing it.", "Below ten to the power of minus six of observing it."),
         ):
             self.check(written, spoken, spoken)
 
     def test_citations_are_left_out(self):
         self.check("It works [3, 45], and well [7].", "It works, and well.", "It works, and well.")
+        self.check("Words (Le and Mikolov, 2014) and more (Dai et al., 2015).", "Words and more.", "Words and more.")
         self.check(
-            "Words (Le and Mikolov, 2014) and more (Dai et al., 2015).", "Words and more.", "Words and more."
+            "Our protocol (number IRB-AAAR8655) is here.",
+            "Our protocol is here.",
+            "Our protocol (number IRB-AAAR8655) is here.",
         )
-        self.check("Our protocol (number IRB-AAAR8655) is here.", "Our protocol is here.", "Our protocol (number IRB-AAAR8655) is here.")
 
     def test_a_joined_word_is_split(self):
         self.check("So that Fmust be 2 here.", "So that F must be two here.", "So that F must be two here.")
@@ -92,6 +98,7 @@ class PathTest(unittest.TestCase):
         self.assertEqual(list(pocket.forward_path(np.zeros((3, 1)))), [0, 0, 0])
 
 
+@unittest.skipIf("CI" in os.environ, "needs the voice models")
 class SpeakerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

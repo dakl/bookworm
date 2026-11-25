@@ -37,9 +37,7 @@ def model_with_durations() -> Path:
         import onnx
 
         model = onnx.load(source)
-        model.graph.output.append(
-            onnx.helper.make_tensor_value_info(DURATIONS_TENSOR, onnx.TensorProto.FLOAT, None)
-        )
+        model.graph.output.append(onnx.helper.make_tensor_value_info(DURATIONS_TENSOR, onnx.TensorProto.FLOAT, None))
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         partial = target.with_suffix(".partial")
         onnx.save(model, partial)
@@ -52,20 +50,19 @@ class Speaker:
         import onnxruntime
         from misaki import en, espeak
 
-        self.session = onnxruntime.InferenceSession(
-            str(model_with_durations()), providers=["CPUExecutionProvider"]
-        )
+        self.session = onnxruntime.InferenceSession(str(model_with_durations()), providers=["CPUExecutionProvider"])
         self.voices = np.load(KOKORO_DIR / "voices-v1.0.bin")
         self.names = sorted(v for v in self.voices.files if v[:2] in VOICE_PREFIXES)
         self.g2p = {
-            british: en.G2P(
-                trf=False, british=british, fallback=espeak.EspeakFallback(british=british)
-            )
+            british: en.G2P(trf=False, british=british, fallback=espeak.EspeakFallback(british=british))
             for british in (True, False)
         }
 
     def speak(
-        self, text: str, voice: str, spell_out: bool = False
+        self,
+        text: str,
+        voice: str,
+        spell_out: bool = False,  # noqa: ARG002, the same call as Pocket TTS's
     ) -> tuple[np.ndarray, list[list[float]]]:
         """Audio for `text`, and [start, end, t0, t1] for each spoken word.
 
@@ -112,9 +109,7 @@ class Speaker:
         edges = np.cumsum(frames) * SAMPLES_PER_FRAME / SAMPLE_RATE - LEAD_SECONDS
         edges = np.maximum(edges, 0)
         timed = [
-            [*span, float(edges[first]), float(edges[last])]
-            for span, first, last in owners
-            if span and last > first
+            [*span, float(edges[first]), float(edges[last])] for span, first, last in owners if span and last > first
         ]
         return audio, timed
 
