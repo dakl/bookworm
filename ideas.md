@@ -73,6 +73,12 @@ rewrite is usually simpler than a copy anyway.
 
 ### 1. Shaped pauses between sentences
 
+**Built** on 2026-11-25, in `Pauses.swift`, with the settings under Settings → Pauses.
+It trims by the -46 dBFS threshold and not by word times. A measurement showed
+that the word times do not mark the edges of the sound. Kokoro's last word can
+end 0.4 s after the sound stops, or 0.13 s before it. Pocket TTS's first word
+always starts at 0, and its last word always ends at the end of the clip.
+
 **From:** Readest (`services/tts/gap.ts`, `pcm.ts`, `BufferedTTSClient.ts`). Lue
 does a rougher version (`TTS_OVERLAP_SECONDS` in `config.py`).
 

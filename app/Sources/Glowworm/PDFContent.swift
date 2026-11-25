@@ -91,6 +91,8 @@ private func spoken(_ block: Block, _ hyphens: Hyphens) -> [Sentence] {
     }
     // Numbers alone are table cells, footnote marks and equation numbers.
     result.removeAll { !$0.text.contains(where: \.isLetter) || isTableRow($0.text) }
+    // A block is one paragraph: its lines are joined with spaces.
+    if !result.isEmpty { result[result.count - 1].endsParagraph = true }
     // Backwards, so that an insertion does not move the places of those before it.
     for (resume, asides) in block.interruptions.reversed() {
         let cut = result.lastIndex { $0.offsets?.contains(resume) ?? false } ?? result.count - 1

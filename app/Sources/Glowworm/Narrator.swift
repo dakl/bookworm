@@ -40,9 +40,15 @@ final class Narrator: ObservableObject {
         }
     }
 
+    /// Takes effect from the next sentence that is made ready to play.
+    @Published var pauses = Pauses.saved {
+        didSet { pauses.save() }
+    }
+
     private struct Clip {
         let samples: [Float]
         let words: [Word]
+        let speech: Range<Int>  // the samples between the model's silences
     }
 
     private struct Scheduled {
@@ -326,7 +332,9 @@ final class Narrator: ObservableObject {
             if let clip {
                 clips[wanted] = clip
                 pace.characters += Double(sentence.speech.utf16.count)
-                pace.seconds += Double(clip.samples.count) / Self.sampleRate
+                pace.seconds += pauses.isShaped
+                    ? Double(clip.speech.count) / Self.sampleRate + pauses.gap(after: sentence)
+                    : Double(clip.samples.count) / Self.sampleRate
                 if isPlaying { pump() }
             } else {
                 pause()
@@ -344,7 +352,7 @@ final class Narrator: ObservableObject {
                     range: sentence.heardRange(NSRange(location: Int(row[0]), length: Int(row[1] - row[0]))),
                     start: row[2], end: row[3])
             }
-            return Clip(samples: samples, words: words)
+            return Clip(samples: samples, words: words, speech: Pauses.speech(in: samples, sampleRate: Self.sampleRate))
         } catch {
             problem = error.localizedDescription
             return nil
@@ -356,18 +364,25 @@ final class Narrator: ObservableObject {
         if let startCharacter, let word = clip.words.first(where: { NSMaxRange($0.range) > startCharacter }) {
             offset = word.start
         }
+        let shaped = pauses.isShaped
+        if shaped { offset = max(offset, Double(clip.speech.lowerBound) / Self.sampleRate) }
         let first = min(Int(offset * Self.sampleRate), clip.samples.count)
-        let count = clip.samples.count - first
+        let count = (shaped ? clip.speech.upperBound : clip.samples.count) - first
         guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))
         else { return }
         buffer.frameLength = AVAudioFrameCount(count)
+        let channel = buffer.floatChannelData![0]
         clip.samples.withUnsafeBufferPointer { samples in
-            buffer.floatChannelData![0].update(from: samples.baseAddress! + first, count: count)
+            channel.update(from: samples.baseAddress! + first, count: count)
         }
+        if shaped { Pauses.fadeEdges(channel, count: count, sampleRate: Self.sampleRate) }
         // An explicit start time, because the player's clock runs on through a gap in the supply.
         let start = max(nextFrame, playedFrames + 2400)
         player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: start, atRate: Self.sampleRate))
-        nextFrame = start + AVAudioFramePosition(count)
-        queue.append(Scheduled(sentence: sentence, start: start, end: nextFrame, offset: offset))
+        let end = start + AVAudioFramePosition(count)
+        queue.append(Scheduled(sentence: sentence, start: start, end: end, offset: offset))
+        // The player's frames are sped up by `rate`, so a gap heard as g seconds is g × rate of them.
+        let gap = shaped ? Pauses.heard(pauses.gap(after: sentenceList[sentence]), rate: rate) * rate : 0
+        nextFrame = end + AVAudioFramePosition(gap * Self.sampleRate)
     }
 }

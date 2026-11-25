@@ -9,6 +9,8 @@ struct Sentence: Equatable {
     var offsets: [Int]?
     /// What to say in place of `text`, from a script.
     var spoken: Spoken?
+    /// The last sentence of its paragraph, so a longer pause follows.
+    var endsParagraph = false
 
     /// What the voice says: empty when a script leaves the sentence out.
     var speech: String { spoken?.text ?? text }
@@ -51,6 +53,8 @@ func sentences(in text: String) -> [Sentence] {
         tokenizer.string = paragraph
         let offset = NSRange(range, in: text).location
         var pending: Range<String.Index>?
+        let before = result.count
+        defer { if result.count > before { result[result.count - 1].endsParagraph = true } }
         tokenizer.enumerateTokens(in: paragraph.startIndex..<paragraph.endIndex) { token, _ in
             let joined = (pending?.lowerBound ?? token.lowerBound)..<token.upperBound
             pending = joined

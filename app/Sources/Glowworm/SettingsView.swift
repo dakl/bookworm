@@ -42,6 +42,21 @@ struct SettingsView: View {
                 }
                 .disabled(model.voices.isEmpty)
             }
+            Section("Pauses") {
+                Toggle(isOn: $narrator.pauses.isShaped) {
+                    Text("Set the pauses between sentences")
+                    Text("Cuts the silence the voice leaves around each sentence and puts in the pauses below. "
+                        + "When off, each sentence keeps the voice's own silence, about half a second.")
+                }
+                Group {
+                    pause("After a sentence", $narrator.pauses.sentence, upTo: 1)
+                    pause("After a paragraph", $narrator.pauses.paragraph, upTo: 2)
+                    Toggle(isOn: $narrator.pauses.longerAfterQuestions) {
+                        Text("Twice as long after ? ! and …")
+                    }
+                }
+                .disabled(!narrator.pauses.isShaped)
+            }
             Section("Numbers and symbols (Pocket TTS only)") {
                 Toggle(isOn: $narrator.spellsOut) {
                     Text("Spell out with Tontaube")
@@ -57,5 +72,21 @@ struct SettingsView: View {
         .tint(Desk.accent.swiftUI)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func pause(_ title: String, _ seconds: Binding<Double>, upTo limit: Double) -> some View {
+        LabeledContent(title) {
+            HStack {
+                // Rounded by hand: a step draws a tick mark for each value.
+                Slider(
+                    value: Binding(get: { seconds.wrappedValue }, set: { seconds.wrappedValue = ($0 * 20).rounded() / 20 }),
+                    in: 0...limit)
+                Text(seconds.wrappedValue, format: .number.precision(.fractionLength(2)))
+                    .monospacedDigit()
+                    .frame(width: 34, alignment: .trailing)
+                Text("s").foregroundStyle(.secondary)
+            }
+            .frame(width: 220)
+        }
     }
 }
