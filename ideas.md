@@ -2,12 +2,12 @@
 
 On 2026-11-25 we read the source of five open-source apps that read text aloud and
 highlight it: Readest, OpenReader, Lue, Speechfony and Thorium Reader. This file
-lists what Glowworm could take from them. The paths in the other projects are from
+lists what Bookworm could take from them. The paths in the other projects are from
 shallow clones of that day.
 
-Glowworm is already ahead on the hard parts:
+Bookworm is already ahead on the hard parts:
 
-- **Word timing.** Glowworm gets exact word times from the model itself: Kokoro's
+- **Word timing.** Bookworm gets exact word times from the model itself: Kokoro's
   duration output, and Pocket TTS's text-following attention head. The others use
   Microsoft Edge word events, or Whisper alignment after the fact (OpenReader), or
   highlight whole sentences only. OpenReader's Kokoro timing is the same idea as
@@ -66,7 +66,7 @@ site is blocked outside the US.
 | Speechfony | MIT | Code, with the notice |
 | Thorium Reader, r2-navigator-js | BSD-3-Clause | Code, with the notice |
 
-Glowworm is Swift and Python, and most of these are TypeScript or Rust, so a
+Bookworm is Swift and Python, and most of these are TypeScript or Rust, so a
 rewrite is usually simpler than a copy anyway.
 
 ## Ideas, best value for the work first
@@ -90,7 +90,7 @@ sentence break. `AVAudioUnitTimePitch` also shortens the pauses at high rates.
 
 - Cut each clip from a little before the first word's `t0` to a little after the
   last word's `t1`. Readest finds speech with a -46 dBFS threshold and keeps 20 ms
-  before and 50 ms after. Glowworm already has the word times, so it needs no
+  before and 50 ms after. Bookworm already has the word times, so it needs no
   threshold.
 - Add 0.15 s after a sentence and 0.3 s after a paragraph. Double it after `?`,
   `!` or `…`, also when a closing quote follows.
@@ -135,7 +135,7 @@ chapter marks from the headings, so no ffmpeg is needed.
 
 ### 4. More file types
 
-**Now:** the file picker allows PDF only (`GlowwormApp.swift:426`).
+**Now:** the file picker allows PDF only (`BookwormApp.swift:426`).
 
 **DOCX, RTF, HTML, ODT, Markdown:** macOS reads these natively with
 `NSAttributedString(url:options:documentAttributes:)` and
@@ -165,7 +165,7 @@ chapter marks from the headings, so no ffmpeg is needed.
 The same skip rules also help web pages.
 
 **Later:** EPUB 3 media overlays (SMIL) are human narration with exact times. A
-SMIL `par` maps straight onto Glowworm's `[start, end, t0, t1]`. Thorium's
+SMIL `par` maps straight onto Bookworm's `[start, end, t0, t1]`. Thorium's
 `r2-shared-js/models/media-overlay.ts` and `renderer/media-overlays.ts` show how.
 Few books ship them.
 
@@ -254,7 +254,7 @@ correlate closely. A cheap guard for `model_with_durations`.
   PP-DocLayoutV3 in ONNX (`inference/pdf/layout-model.ts`,
   `document-layout.ts`) and by default skips header, footer, footnote and
   vision_footnote regions. Use it as a second opinion for `withoutHeaders` and
-  caption detection, for tables, formulas and footnotes. Keep Glowworm's own
+  caption detection, for tables, formulas and footnotes. Keep Bookworm's own
   reading order. The weights are in a third-party Hugging Face repo
   (`Bei0001/PP-DocLayoutV3-ONNX`), and we did not check its license. 1-2 days.
 - **Edge voices as a cloud model.** Lue's `lue/tts/edge_tts.py` uses the `edge-tts`

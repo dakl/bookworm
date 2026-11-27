@@ -1,13 +1,13 @@
 import AppKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @MainActor @Test func aSavedDocumentThatDoesNotOpenStopsTheSpinner() {
     _ = NSApplication.shared
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let model = GlowwormModel(library: Library(folder: folder))
+    let model = BookwormModel(library: Library(folder: folder))
     model.open(folder.appending(path: "slow.pdf"))
     #expect(model.isFetching)
     model.reopen(

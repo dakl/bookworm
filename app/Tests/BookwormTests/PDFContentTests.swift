@@ -2,7 +2,7 @@ import AppKit
 import PDFKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 private func sized(_ rows: [(String, CGFloat, CGFloat)]) -> [PDFLine] {
     zip(page(0, rows.map { ($0.0, $0.1) }, from: 0), rows).map { line, row in

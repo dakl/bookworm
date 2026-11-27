@@ -16,7 +16,7 @@ from utf16 import utf16_length
 
 # Shared with the Jarvis listener, which downloads the same two files.
 KOKORO_DIR = Path.home() / ".cache" / "kokoro"
-CACHE_DIR = Path.home() / ".cache" / "glowworm"
+CACHE_DIR = Path.home() / ".cache" / "bookworm"
 DURATIONS_TENSOR = "/encoder/Clip_output_0"
 SAMPLE_RATE = 24000
 VOICE_PREFIXES = {"af", "am", "bf", "bm"}  # the English voices

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @Test func theLastSentenceOfEachParagraphEndsIt() {
     let found = sentences(in: "A heading\n\nOne. Two?\nThree.")

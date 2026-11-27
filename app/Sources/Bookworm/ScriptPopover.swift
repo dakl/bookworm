@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What the Prepare button opens: what is sent, how far it is, and what came of it.
 struct ScriptPopover: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var maker: ScriptMaker
 
     var body: some View {
@@ -69,7 +69,7 @@ struct ScriptSettings: View {
                 .accessibilityLabel("Prompt for Claude")
             HStack(alignment: .top) {
                 Text(
-                    "Keep the three line formats. Glowworm refuses a change to plain words, a quote it cannot "
+                    "Keep the three line formats. Bookworm refuses a change to plain words, a quote it cannot "
                         + "find, and a skip for any other reason. Changes apply the next time you press Prepare."
                 )
                 .font(.callout)

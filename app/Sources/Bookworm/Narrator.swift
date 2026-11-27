@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import os
 
-private let log = Logger(subsystem: "local.glowworm", category: "narrator")
+private let log = Logger(subsystem: "local.bookworm", category: "narrator")
 
 /// Plays a document sentence by sentence and says which word is being heard.
 @MainActor

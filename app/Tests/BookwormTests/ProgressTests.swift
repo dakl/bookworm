@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 private let text = "One two. Three four five.\n\nSix seven."
 private let found = sentences(in: text)

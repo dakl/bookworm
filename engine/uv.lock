@@ -402,7 +402,7 @@ wheels = [
 ]
 
 [[package]]
-name = "glowworm-engine"
+name = "bookworm-engine"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

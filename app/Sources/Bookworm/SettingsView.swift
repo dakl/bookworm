@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var narrator: Narrator
     @AppStorage(Theme.key) private var theme = Theme.system
 

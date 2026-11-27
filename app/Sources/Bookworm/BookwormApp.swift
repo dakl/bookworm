@@ -6,12 +6,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class GlowwormModel: NSObject, ObservableObject {
+final class BookwormModel: NSObject, ObservableObject {
     @Published var text = ""
     @Published var pdf: PDFDocument?  // shown in place of `text` when set
     @Published var pageStarts: [Int] = []
     @Published var isChoosingFile = false
-    @Published var title = "Glowworm"
+    @Published var title = "Bookworm"
     @Published var address = ""
     @Published private(set) var voices: [String] = []
     @Published private(set) var isLoadingVoices = false
@@ -235,7 +235,7 @@ final class GlowwormModel: NSObject, ObservableObject {
 
     /// Shows the pages at once. Play works when the text is ready: a book can take ten seconds.
     private func show(pdf data: Data, title: String, source: URL) async throws {
-        guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Glowworm can open.") }
+        guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Bookworm can open.") }
         guard !document.isLocked else { throw EngineError("That PDF is locked with a password.") }
         leaveDocument()
         narrator.load([])
@@ -265,7 +265,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         file = nil
         pdf = nil
         pageStarts = []
-        // One line ending, so the offsets Glowworm, the text view and the engine use all agree.
+        // One line ending, so the offsets Bookworm, the text view and the engine use all agree.
         text = string.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = title
         notice = nil
@@ -339,7 +339,7 @@ final class GlowwormModel: NSObject, ObservableObject {
         if let string = NSPasteboard.general.string(forType: .string) { read(string) }
     }
 
-    /// The Services menu item, "Read Aloud in Glowworm". Needs no permission.
+    /// The Services menu item, "Read Aloud in Bookworm". Needs no permission.
     @objc func readService(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         guard let string = pasteboard.string(forType: .string) else { return }
         showWindow()
@@ -349,7 +349,7 @@ final class GlowwormModel: NSObject, ObservableObject {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = GlowwormModel()
+    let model = BookwormModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.saved.apply()
@@ -389,13 +389,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct GlowwormApp: App {
+struct BookwormApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         // Closing the window leaves the app running, so the shortcut still works.
-        Window("Glowworm", id: "glowworm") {
-            GlowwormView(model: delegate.model, narrator: delegate.model.narrator)
+        Window("Bookworm", id: "bookworm") {
+            BookwormView(model: delegate.model, narrator: delegate.model.narrator)
         }
         .defaultSize(width: 1040, height: 760)
         .commands {
@@ -458,7 +458,7 @@ struct GlowwormApp: App {
 }
 
 struct RecentMenu: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
 
     var body: some View {
         Menu("Open Recent") {
@@ -471,7 +471,7 @@ struct RecentMenu: View {
 }
 
 struct SaveMenu: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
 
     var body: some View {
         Button("Save") { model.save() }.keyboardShortcut("s").disabled(!model.hasUnsavedHighlights)
@@ -479,7 +479,7 @@ struct SaveMenu: View {
 }
 
 struct HighlightMenu: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
 
     var body: some View {
         Group {
@@ -495,7 +495,7 @@ struct HighlightMenu: View {
 }
 
 struct FindMenu: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
 
     var body: some View {
         Group {
@@ -509,8 +509,8 @@ struct FindMenu: View {
     }
 }
 
-struct GlowwormView: View {
-    @ObservedObject var model: GlowwormModel
+struct BookwormView: View {
+    @ObservedObject var model: BookwormModel
     @ObservedObject var narrator: Narrator
     @StateObject private var commandKey = CommandKey()
     @State private var anchors = HintAnchors()
@@ -539,7 +539,7 @@ struct GlowwormView: View {
         }
         .onOpenURL { model.open($0) }
         .onChange(of: model.hasUnsavedHighlights) { NSApp.keyWindow?.isDocumentEdited = model.hasUnsavedHighlights }
-        .onAppear { model.openWindow = { openWindow(id: "glowworm") } }
+        .onAppear { model.openWindow = { openWindow(id: "bookworm") } }
     }
 
     private var detail: some View {
@@ -647,7 +647,7 @@ struct MarkerDot: View {
 }
 
 struct AddressField: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -671,7 +671,7 @@ struct AddressField: View {
 }
 
 struct FindBar: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var commandKey: CommandKey
     @FocusState private var isFocused: Bool
 
@@ -714,7 +714,7 @@ struct FindBar: View {
 }
 
 struct PlaybackBar: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var narrator: Narrator
     @ObservedObject var commandKey: CommandKey
     @State private var dragged: Double?  // where a drag of the progress bar has come to
@@ -859,7 +859,7 @@ struct PlaybackBar: View {
 }
 
 struct VoicePicker: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var narrator: Narrator
 
     var body: some View {
