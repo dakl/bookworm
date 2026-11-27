@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
 func printIsReadableOnTheDesk(name: NSAppearance.Name) throws {

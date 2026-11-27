@@ -2,7 +2,7 @@ import AppKit
 import PDFKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 /// Drawn straight into a PDF: a label's PDF holds its text twice, which doubles the selected lines.
 private func twoLinePDF() throws -> PDFDocument {

@@ -2,7 +2,7 @@ import AppKit
 import PDFKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @MainActor
 private func wheel(_ delta: Int32, over view: NSView) -> NSEvent {

@@ -29,7 +29,7 @@ func copySelection() async throws -> String {
     // kAXTrustedCheckOptionPrompt by value: it is a global var, which strict concurrency refuses.
     let prompt = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
     guard AXIsProcessTrustedWithOptions(prompt) else {
-        throw EngineError("Allow Glowworm in System Settings › Privacy & Security › Accessibility, then press the shortcut again.")
+        throw EngineError("Allow Bookworm in System Settings › Privacy & Security › Accessibility, then press the shortcut again.")
     }
     let pasteboard = NSPasteboard.general
     let saved = (pasteboard.pasteboardItems ?? []).map { item in

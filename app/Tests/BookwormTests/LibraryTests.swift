@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @Test func aDocumentKeepsItsPlaceAcrossLaunches() throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)

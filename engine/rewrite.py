@@ -17,7 +17,7 @@ import markers
 MODEL = "TontaubeAI/TontaubeV1-Verbalizer"
 REVISION = "723c9bf571e65880e2bb04d96cabce96ba99690f"  # v1.1.0
 BITS = 6  # with 4 the model forgets its task: 3 of 46 test sentences right, instead of 43
-MODEL_DIR = Path.home() / ".cache" / "glowworm" / f"verbalizer-{REVISION[:7]}-{BITS}bit"
+MODEL_DIR = Path.home() / ".cache" / "bookworm" / f"verbalizer-{REVISION[:7]}-{BITS}bit"
 MAX_TOKENS = 400
 MAX_LETTERS = 120  # the voice babbles through a longer "word", such as a block of base64
 

@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>local.glowworm</string>
-    <key>CFBundleName</key><string>Glowworm</string>
-    <key>CFBundleExecutable</key><string>Glowworm</string>
+    <key>CFBundleIdentifier</key><string>local.bookworm</string>
+    <key>CFBundleName</key><string>Bookworm</string>
+    <key>CFBundleExecutable</key><string>Bookworm</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -25,8 +25,8 @@
     <array>
         <dict>
             <key>NSMessage</key><string>readService</string>
-            <key>NSPortName</key><string>Glowworm</string>
-            <key>NSMenuItem</key><dict><key>default</key><string>Read Aloud in Glowworm</string></dict>
+            <key>NSPortName</key><string>Bookworm</string>
+            <key>NSMenuItem</key><dict><key>default</key><string>Read Aloud in Bookworm</string></dict>
             <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
         </dict>
     </array>

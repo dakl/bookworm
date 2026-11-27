@@ -2,7 +2,7 @@ import AppKit
 import PDFKit
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 @MainActor
 private func rightClick(at point: NSPoint, in window: NSWindow) -> NSEvent {

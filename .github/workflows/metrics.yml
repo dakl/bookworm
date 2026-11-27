@@ -49,7 +49,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          marker="<!-- glowworm-metrics -->"
+          marker="<!-- bookworm-metrics -->"
           {
             echo "$marker"
             echo "### Code metrics at ${SHA:0:7}"

@@ -29,7 +29,7 @@ final class Library {
     }
 
     static var standard: Library {
-        let name = Bundle.main.bundleIdentifier ?? "local.glowworm"
+        let name = Bundle.main.bundleIdentifier ?? "local.bookworm"
         return Library(folder: URL.applicationSupportDirectory.appending(path: name))
     }
 
@@ -56,7 +56,7 @@ final class Library {
         return document
     }
 
-    /// Glowworm changed the file itself, so its place and script follow it to the new content.
+    /// Bookworm changed the file itself, so its place and script follow it to the new content.
     func rename(_ id: String, to new: String) {
         guard id != new, let place = documents.firstIndex(where: { $0.id == id }) else { return }
         let old = documents[place]

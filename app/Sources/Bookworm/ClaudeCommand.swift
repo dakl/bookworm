@@ -15,7 +15,7 @@ enum ClaudeCommand {
     }
 
     static func run(prompt: String, input: String, dollars: Double) async throws -> (text: String, cost: Double) {
-        // `defaults write local.glowworm claudePath …` for one that is somewhere else.
+        // `defaults write local.bookworm claudePath …` for one that is somewhere else.
         let own = UserDefaults.standard.string(forKey: "claudePath").map { [$0] } ?? []
         let paths = own + folders.map { $0 + "/claude" }
         guard let path = paths.first(where: FileManager.default.isExecutableFile) else {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every document that was opened from a file or an address, with how much of it is left.
 struct Sidebar: View {
-    @ObservedObject var model: GlowwormModel
+    @ObservedObject var model: BookwormModel
     @ObservedObject var narrator: Narrator
 
     var body: some View {

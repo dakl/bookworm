@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Glowworm
+@testable import Bookworm
 
 private let paper = [
     "A. Author, B. Author", "Abstract", "Residual nets reach 3.57% error [41], which won.",
