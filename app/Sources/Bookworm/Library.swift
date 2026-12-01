@@ -46,7 +46,7 @@ final class Library {
         self.folder = folder
         self.device = device
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         for id in names {
             guard let file: DocumentFile = read(place(id).appending(path: "document.json")) else { continue }
             files[id] = file
@@ -60,7 +60,8 @@ final class Library {
         let name = Bundle.main.bundleIdentifier ?? "local.bookworm"
         let support = URL.applicationSupportDirectory.appending(path: name)
         let iCloud = URL.homeDirectory.appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
-        let folder = FileManager.default.fileExists(atPath: iCloud.path()) ? iCloud.appending(path: "Bookworm") : support
+        let folder =
+            FileManager.default.fileExists(atPath: iCloud.path(percentEncoded: false)) ? iCloud.appending(path: "Bookworm") : support
         return open(folder, migrating: support)
     }
 
@@ -68,7 +69,7 @@ final class Library {
     /// `<old>-before-icloud` first, and its documents are moved in from there.
     static func open(_ folder: URL, migrating old: URL, device: String = thisMac) -> Library {
         let set = old.deletingLastPathComponent().appending(path: old.lastPathComponent + "-before-icloud")
-        let hasOld = FileManager.default.fileExists(atPath: old.appending(path: "library.json").path())
+        let hasOld = FileManager.default.fileExists(atPath: old.appending(path: "library.json").path(percentEncoded: false))
         // When the move fails, the old library stays where it is, so it is not moved in twice.
         let moved = hasOld && (try? FileManager.default.moveItem(at: old, to: set)) != nil
         let library = Library(folder: folder, device: device)
@@ -136,7 +137,7 @@ final class Library {
     func original(of id: String) -> URL? {
         guard let kind = files[id]?.kind else { return nil }
         let url = place(id).appending(path: "original.\(kind)")
-        return FileManager.default.fileExists(atPath: url.path()) ? url : nil
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? url : nil
     }
 
     func content(of document: SavedDocument) throws -> Data {
@@ -224,7 +225,7 @@ final class Library {
 
     /// Each device's place is kept apart, and the newest of them is where to go on from.
     private func newestPosition(_ id: String) -> PositionFile? {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: positions(id).path())) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: positions(id).path(percentEncoded: false))) ?? []
         let all: [PositionFile] = names.filter { $0.hasSuffix(".json") }.compactMap { read(positions(id).appending(path: $0)) }
         return all.max { $0.updated < $1.updated }
     }

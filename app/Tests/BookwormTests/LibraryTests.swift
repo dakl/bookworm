@@ -3,7 +3,7 @@ import Testing
 
 @testable import Bookworm
 
-private func temporaryFolder() -> URL { URL.temporaryDirectory.appending(path: UUID().uuidString) }
+private func temporaryFolder() -> URL { URL.temporaryDirectory.appending(path: "Library \(UUID().uuidString)") }
 
 private func json(_ url: URL) throws -> [String: Any] {
     try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -22,7 +22,7 @@ private func json(_ url: URL) throws -> [String: Any] {
 
     let place = folder.appending(path: opened.id)
     #expect(UUID(uuidString: opened.id) != nil)
-    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "library.json").path()))
+    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "library.json").path(percentEncoded: false)))
     #expect(try Data(contentsOf: place.appending(path: "original.html")) == page)
     let document = try json(place.appending(path: "document.json"))
     #expect(document["title"] as? String == "A")
@@ -70,7 +70,7 @@ private func json(_ url: URL) throws -> [String: Any] {
     let opened = library.open(before, title: "A", source: file)
     let copy = try #require(library.original(of: opened.id))
     #expect(copy.lastPathComponent == "original.pdf")
-    #expect(copy.path().hasPrefix(folder.path()))
+    #expect(copy.path(percentEncoded: false).hasPrefix(folder.path(percentEncoded: false)))
     try after.write(to: copy)
     library.rehash(opened.id, content: after)
 
@@ -101,8 +101,10 @@ private func json(_ url: URL) throws -> [String: Any] {
     try Data(list.utf8).write(to: old.appending(path: "library.json"))
 
     let library = Library.open(root.appending(path: "Bookworm"), migrating: old, device: "Mac")
-    #expect(!FileManager.default.fileExists(atPath: old.path()))
-    #expect(FileManager.default.fileExists(atPath: root.appending(path: "local.bookworm-before-icloud/library.json").path()))
+    #expect(!FileManager.default.fileExists(atPath: old.path(percentEncoded: false)))
+    #expect(
+        FileManager.default.fileExists(
+            atPath: root.appending(path: "local.bookworm-before-icloud/library.json").path(percentEncoded: false)))
     #expect(library.documents.map(\.title) == ["Gone", "Paper", "Web"])
 
     let web = try #require(library.documents.first { $0.title == "Web" })
@@ -137,7 +139,7 @@ private func json(_ url: URL) throws -> [String: Any] {
 
     let library = Library.open(old, migrating: old, device: "Mac")
     #expect(library.documents.map(\.position) == [7])
-    #expect(!FileManager.default.fileExists(atPath: old.appending(path: "library.json").path()))
+    #expect(!FileManager.default.fileExists(atPath: old.appending(path: "library.json").path(percentEncoded: false)))
     #expect(Library(folder: old, device: "Mac").documents.count == 1)
 }
 
@@ -148,7 +150,9 @@ private func json(_ url: URL) throws -> [String: Any] {
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
     try Data("not json".utf8).write(to: old.appending(path: "library.json"))
     #expect(Library.open(root.appending(path: "Bookworm"), migrating: old, device: "Mac").documents.isEmpty)
-    #expect(FileManager.default.fileExists(atPath: root.appending(path: "local.bookworm-before-icloud/library.json").path()))
+    #expect(
+        FileManager.default.fileExists(
+            atPath: root.appending(path: "local.bookworm-before-icloud/library.json").path(percentEncoded: false)))
 }
 
 @Test func aRemovedDocumentGoesToTheTrash() throws {
@@ -160,8 +164,8 @@ private func json(_ url: URL) throws -> [String: Any] {
 
     let trashed = try #require(try library.remove(removed.id))
     defer { try? FileManager.default.removeItem(at: trashed) }
-    #expect(FileManager.default.fileExists(atPath: trashed.appending(path: "document.json").path()))
-    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: removed.id).path()))
+    #expect(FileManager.default.fileExists(atPath: trashed.appending(path: "document.json").path(percentEncoded: false)))
+    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: removed.id).path(percentEncoded: false)))
     #expect(library.documents.map(\.id) == [kept.id])
     #expect(Library(folder: folder, device: "Mac").documents.map(\.id) == [kept.id])
 }
