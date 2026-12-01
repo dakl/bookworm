@@ -77,18 +77,17 @@ private func twoLinePDF() throws -> PDFDocument {
     let before = Data("%PDF one".utf8)
     let after = Data("%PDF one, highlighted".utf8)
     let file = URL(filePath: "/tmp/paper.pdf")
-    let library = Library(folder: folder)
-    _ = library.open(Data("%PDF other".utf8), title: "B", source: file.deletingLastPathComponent().appending(path: "b.pdf"))
-    _ = library.open(before, title: "A", source: file)
-    library.move(Library.id(of: before), to: 42, fraction: 0.5, seconds: 90)
-    library.save(Script(), of: Library.id(of: before))
-    library.rename(Library.id(of: before), to: Library.id(of: after))
+    let library = Library(folder: folder, device: "Mac")
+    let id = library.open(before, title: "A", source: file).id
+    library.move(id, to: 42, fraction: 0.5, seconds: 90)
+    library.save(Script(), of: id)
+    library.rehash(id, content: after)
 
-    let again = Library(folder: folder)
-    #expect(again.documents.map(\.title) == ["A", "B"])
-    #expect(again.open(after, title: "A", source: file).position == 42)
-    #expect(again.script(of: Library.id(of: after)) != nil)
-    #expect(again.script(of: Library.id(of: before)) == nil)
+    let again = Library(folder: folder, device: "Mac")
+    let reopened = again.open(after, title: "A", source: file)
+    #expect(reopened.id == id)
+    #expect(reopened.position == 42)
+    #expect(again.script(of: id) != nil)
 }
 
 @MainActor @Test func savingWritesTheHighlightIntoTheFileItCameFrom() throws {

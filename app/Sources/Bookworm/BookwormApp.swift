@@ -40,7 +40,7 @@ final class BookwormModel: NSObject, ObservableObject {
     let maker = ScriptMaker()
     @Published private(set) var script: Script?
     @Published var isShowingScript = false
-    @Published private(set) var file: URL?  // the PDF on this Mac that is shown, which Save writes to
+    @Published private(set) var file: URL?  // the library's copy of a PDF from this Mac, which Save writes to
     @Published var marker = Marker.latest { didSet { Marker.latest = marker } }
     @Published private(set) var hasUnsavedHighlights = false
 
@@ -128,21 +128,13 @@ final class BookwormModel: NSObject, ObservableObject {
         hasUnsavedHighlights = true
     }
 
-    /// Writes the PDF with its highlights over the file it was opened from.
+    /// Writes the PDF with its highlights over the library's copy. The file it came from stays as it was.
     func save() {
         guard let pdf, let file else { return }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         do {
             let content = try overwrite(file, with: pdf)
             hasUnsavedHighlights = false
-            // The library knows a document by its content, which has changed.
-            if let openDocument {
-                let id = Library.id(of: content)
-                library.rename(openDocument, to: id)
-                self.openDocument = id
-                recent = library.documents
-            }
+            if let openDocument { library.rehash(openDocument, content: content) }
         } catch {
             notice = "The highlights were not saved: \(error.localizedDescription)"
         }
@@ -153,7 +145,7 @@ final class BookwormModel: NSObject, ObservableObject {
         guard hasUnsavedHighlights else { return }
         let alert = NSAlert()
         alert.messageText = "Save the highlights in “\(title)”?"
-        alert.informativeText = "They are written into the PDF itself."
+        alert.informativeText = "They are written into Bookworm’s copy of the PDF."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Don’t Save")
         if alert.runModal() == .alertFirstButtonReturn { save() }
@@ -170,6 +162,33 @@ final class BookwormModel: NSObject, ObservableObject {
         stopFinding()
     }
 
+    /// In the same style as the highlights prompt. Recently Deleted in iCloud Drive keeps it for 30 days.
+    func askToRemove(_ document: SavedDocument) {
+        let alert = NSAlert()
+        alert.messageText = "Remove “\(document.title)”?"
+        alert.informativeText = "Its copy, highlights, place and phone audio are moved to the Trash."
+        alert.addButton(withTitle: "Remove").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { remove(document) }
+    }
+
+    /// Moves the document's folder to the Trash. The file it was first opened from stays.
+    func remove(_ document: SavedDocument) {
+        if document.id == openDocument {
+            fetching?.cancel()
+            narrator.pause()
+            hasUnsavedHighlights = false  // they would go to the Trash with the copy
+            openDocument = nil
+            leaveDocument()
+            narrator.load([])
+            (text, pdf, file, pageStarts, title) = ("", nil, nil, [], "Bookworm")
+        }
+        do { try library.remove(document.id) } catch {
+            notice = "“\(document.title)” was not removed: \(error.localizedDescription)"
+        }
+        recent = library.documents
+    }
+
     /// At launch, unless a file was opened already.
     func reopenLast() {
         if pdf == nil, text.isEmpty, !isFetching, let last = recent.first { reopen(last) }
@@ -177,7 +196,6 @@ final class BookwormModel: NSObject, ObservableObject {
 
     func reopen(_ document: SavedDocument) {
         if document.id == openDocument { return }
-        if document.source.isFileURL { return open(document.source) }
         fetching?.cancel()
         isFetching = false  // a cancelled fetch leaves it on
         do {
@@ -225,7 +243,10 @@ final class BookwormModel: NSObject, ObservableObject {
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             do {
-                try await show(pdf: Data(contentsOf: file), title: file.deletingPathExtension().lastPathComponent, source: file)
+                // A file opened before is read from the library's copy, which has its highlights.
+                var data = try Data(contentsOf: file)
+                if let known = library.known(data) { data = try library.content(of: known) }
+                try await show(pdf: data, title: file.deletingPathExtension().lastPathComponent, source: file)
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -242,7 +263,7 @@ final class BookwormModel: NSObject, ObservableObject {
         narrator.problem = nil
         pageStarts = []
         text = ""
-        file = source.isFileURL ? source : nil
+        file = nil
         pdf = document
         self.title = recent.first { $0.source == source }?.title ?? title
         // A second copy of the document, because the one on screen belongs to the main thread.
@@ -255,6 +276,8 @@ final class BookwormModel: NSObject, ObservableObject {
         pageStarts = content.pageStarts
         self.title = content.title ?? title
         let kept = keep(data, title: self.title, source: source)
+        // Only a PDF from this Mac is highlighted, as before the library kept copies of every PDF.
+        if source.isFileURL { file = kept.flatMap { library.original(of: $0.id) } }
         load(content.sentences, kept)
         warnAboutLanguage(of: content.sentences.prefix(40).map(\.text).joined(separator: " "))
     }
