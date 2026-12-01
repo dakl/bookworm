@@ -113,7 +113,7 @@ final class BookwormModel: NSObject, ObservableObject {
 
     // MARK: Highlights
 
-    /// A PDF from the web has no file of its own to keep highlights in.
+    /// Highlights go into the library's copy, which a PDF has once its text is read.
     var canMark: Bool { pdf != nil && file != nil }
 
     /// Highlights the selection, in the colour chosen last when none is given.
@@ -244,10 +244,7 @@ final class BookwormModel: NSObject, ObservableObject {
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             do {
-                // A file opened before is read from the library's copy, which has its highlights.
-                var data = try Data(contentsOf: file)
-                if let known = library.known(data) { data = try library.content(of: known) }
-                try await show(pdf: data, title: file.deletingPathExtension().lastPathComponent, source: file)
+                try await show(pdf: Data(contentsOf: file), title: file.deletingPathExtension().lastPathComponent, source: file)
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -256,7 +253,9 @@ final class BookwormModel: NSObject, ObservableObject {
     }
 
     /// Shows the pages at once. Play works when the text is ready: a book can take ten seconds.
-    private func show(pdf data: Data, title: String, source: URL) async throws {
+    private func show(pdf opened: Data, title: String, source: URL) async throws {
+        // A PDF opened before, from a file or the web, is shown from the library's copy, with its highlights.
+        let data = try library.known(opened).map { try library.content(of: $0) } ?? opened
         guard let document = PDFDocument(data: data) else { throw EngineError("That is not a PDF Bookworm can open.") }
         guard !document.isLocked else { throw EngineError("That PDF is locked with a password.") }
         leaveDocument()
@@ -277,8 +276,7 @@ final class BookwormModel: NSObject, ObservableObject {
         pageStarts = content.pageStarts
         self.title = content.title ?? title
         let kept = keep(data, title: self.title, source: source)
-        // Only a PDF from this Mac is highlighted, as before the library kept copies of every PDF.
-        if source.isFileURL { file = kept.flatMap { library.original(of: $0.id) } }
+        file = kept.flatMap { library.original(of: $0.id) }
         load(content.sentences, kept)
         warnAboutLanguage(of: content.sentences.prefix(40).map(\.text).joined(separator: " "))
     }
@@ -617,7 +615,7 @@ struct BookwormView: View {
                 .help(
                     model.canMark
                         ? "Highlight the selection in \(marker.name.lowercased()) (⌘\(String(marker.key))\(marker == model.marker ? " or ⇧⌘Z" : ""))"
-                        : "Only a PDF on this Mac can keep highlights"
+                        : "Only a PDF can keep highlights"
                 )
                 .accessibilityLabel("Highlight in \(marker.name)")
                 .background(HintAnchor(keys: "⌘\(marker.key)", anchors: anchors))

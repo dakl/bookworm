@@ -107,3 +107,49 @@ private func twoLinePDF() throws -> PDFDocument {
     #expect(try #require(reopened.page(at: 0)).annotations.filter { $0.isHighlight }.count == 1)
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path()) == ["paper.pdf"])
 }
+
+/// Waits for a document that opens in the background.
+@MainActor private func opened(_ model: BookwormModel) async throws {
+    for _ in 0..<100 where model.file == nil { try await Task.sleep(for: .milliseconds(50)) }
+}
+
+@MainActor @Test func aPDFFromTheWebCanBeHighlightedInItsCopy() async throws {
+    _ = NSApplication.shared
+    let folder = URL.temporaryDirectory.appending(path: "Library \(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let library = Library(folder: folder, device: "Mac")
+    let web = URL(string: "https://example.com/paper.pdf")!
+    let kept = library.open(try #require(try twoLinePDF().dataRepresentation()), title: "Paper", source: web)
+    let model = BookwormModel(library: library)
+
+    model.reopen(kept)
+    try await opened(model)
+    #expect(model.canMark)
+    #expect(model.file == library.original(of: kept.id))
+}
+
+@MainActor @Test func aPDFOpenedAgainShowsTheHighlightsInItsCopy() async throws {
+    _ = NSApplication.shared
+    let folder = URL.temporaryDirectory.appending(path: "Library \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let original = folder.appending(path: "paper.pdf")
+    let unmarked = try #require(try twoLinePDF().dataRepresentation())
+    try unmarked.write(to: original)
+    let library = Library(folder: folder.appending(path: "Bookworm"), device: "Mac")
+    let kept = library.open(unmarked, title: "Paper", source: original)
+    let copy = try #require(library.original(of: kept.id))
+    let marked = try #require(PDFDocument(url: copy))
+    let page = try #require(marked.page(at: 0))
+    for (page, highlight) in try #require(page.selection(for: NSRange(location: 4, length: 5))).highlights(.green) {
+        page.addAnnotation(highlight)
+    }
+    library.rehash(kept.id, content: try overwrite(copy, with: marked))
+    let model = BookwormModel(library: library)
+
+    model.open(original)  // as first opened, without the highlight
+    try await opened(model)
+    #expect(model.file == copy)
+    #expect(model.pdf?.page(at: 0)?.annotations.contains { $0.isHighlight } == true)
+    #expect(try Data(contentsOf: original) == unmarked)  // the file it came from stays as it was
+}
