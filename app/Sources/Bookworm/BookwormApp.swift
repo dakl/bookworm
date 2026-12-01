@@ -181,6 +181,7 @@ final class BookwormModel: NSObject, ObservableObject {
             openDocument = nil
             leaveDocument()
             narrator.load([])
+            narrator.problem = nil
             (text, pdf, file, pageStarts, title) = ("", nil, nil, [], "Bookworm")
         }
         do { try library.remove(document.id) } catch {
