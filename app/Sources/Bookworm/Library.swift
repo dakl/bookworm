@@ -68,12 +68,12 @@ final class Library {
     /// Opens the library in `folder`. An old library in `old` is set aside as
     /// `<old>-before-icloud` first, and its documents are moved in from there.
     static func open(_ folder: URL, migrating old: URL, device: String = thisMac) -> Library {
-        let set = old.deletingLastPathComponent().appending(path: old.lastPathComponent + "-before-icloud")
+        let aside = old.deletingLastPathComponent().appending(path: old.lastPathComponent + "-before-icloud")
         let hasOld = FileManager.default.fileExists(atPath: old.appending(path: "library.json").path(percentEncoded: false))
         // When the move fails, the old library stays where it is, so it is not moved in twice.
-        let moved = hasOld && (try? FileManager.default.moveItem(at: old, to: set)) != nil
+        let moved = hasOld && (try? FileManager.default.moveItem(at: old, to: aside)) != nil
         let library = Library(folder: folder, device: device)
-        if moved { library.migrate(set) }
+        if moved { library.migrate(aside) }
         return library
     }
 
