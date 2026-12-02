@@ -42,6 +42,9 @@ struct Sidebar: View {
                 status: status(fraction, seconds), isOpen: isOpen)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Remove from Library…") { model.askToRemove(document) }
+        }
         .accessibilityLabel(document.title)
         .accessibilityValue(status(fraction, seconds) ?? "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])

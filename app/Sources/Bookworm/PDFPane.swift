@@ -10,7 +10,7 @@ struct PDFPane: NSViewRepresentable {
     let onShow: (ReadingPage) -> Void
     let onCursor: (Int) -> Void
     let onPlay: (Int) -> Void
-    let canMark: Bool  // only a PDF on this Mac can keep its highlights
+    let canMark: Bool  // only a PDF the library keeps a copy of can keep its highlights
     let onMark: (Marker?) -> Void  // a highlight was added in that colour, or removed
 
     func makeNSView(context: Context) -> ReadingPDFView {
